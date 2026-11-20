@@ -1,0 +1,25 @@
+{
+  "name": "risk-gate",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Daily market risk-on / risk-off indicator panel as a Cloudflare Worker (no composite verdict).",
+  "scripts": {
+    "test": "vitest run",
+    "test:core": "vitest run --project core",
+    "test:worker": "vitest run --project worker",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && npm run test",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "bundle-check": "wrangler deploy --dry-run --outdir dist"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.5.1",
+    "@cloudflare/workers-types": "5.20261104.1",
+    "@types/node": "22.19.2",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "wrangler": "4.158.0"
+  }
+}

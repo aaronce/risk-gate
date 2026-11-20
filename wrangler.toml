@@ -1,0 +1,28 @@
+name = "risk-gate"
+main = "src/worker/index.ts"
+compatibility_date = "2026-10-01"
+
+# Two crons so 16:05 America/New_York is covered in both EST (21:05 UTC) and EDT (20:05 UTC). The handler itself checks the New York
+# clock and the SPY bar date, so the cron that fires at the wrong local time is a harmless skip.
+[triggers]
+crons = ["5 21 * * 1-5", "5 20 * * 1-5"]
+
+# Replace the id with the namespace you create (see README, "Setup"). `wrangler kv namespace create RISK_GATE_KV` prints it.
+[[kv_namespaces]]
+binding = "RISK_GATE_KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[observability]
+enabled = true
+
+# Optional, non-secret configuration (see README, "Configuration"):
+# [vars]
+# ALPACA_FEED = "sip"        # or "iex"; unset = Alpaca's default for your plan, as the trading system does
+# TREASURY_YEARS = "3"       # calendar years of Treasury CSV fetched for the 30-year yield (default 3)
+
+# Secrets (never put these in this file):  wrangler secret put ALPACA_API_KEY_ID | ALPACA_API_SECRET_KEY | RISK_GATE_TOKEN
+
+# The scheduled compute is CPU-heavy for the Free plan; see README, "Workers plan". On the Paid plan the default limit is 30 s, which is
+# ample; uncomment to state it explicitly:
+# [limits]
+# cpu_ms = 30000
