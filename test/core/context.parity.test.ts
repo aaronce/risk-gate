@@ -84,6 +84,7 @@ describe("parity with candidates.py (context golden fixture)", () => {
     }
     expect(c.path).toContain("TIME_RELEASE");
     expect(c.half.some(Boolean)).toBe(true);
+    console.log(`context parity: ${dates.length} days compared (rv21, downside vol, A1, A2, BAA10Y z, gate C, gate C-h), 0 mismatches`);
   });
 
   it("computeContext on the full fixture reproduces the golden values on its last day", () => {

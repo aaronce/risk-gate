@@ -1,0 +1,5 @@
+# Copy to .dev.vars for `wrangler dev` (gitignored). Never commit real values.
+ALPACA_API_KEY_ID=
+ALPACA_API_SECRET_KEY=
+RISK_GATE_TOKEN=local-dev-token
+# ALPACA_FEED=iex

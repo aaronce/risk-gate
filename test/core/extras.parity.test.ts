@@ -136,3 +136,36 @@ describe("parity: breadth counts on the regime fixture's calendar", () => {
     console.log(`breadth + drawdown: ${bf.dates.length} days compared, 0 mismatches`);
   });
 });
+
+describe("warm-up: D1 and F started cold on a short window reproduce the full-history latest-day state", () => {
+  // The Worker holds only ~3 years of Treasury rows (TREASURY_YEARS) and ~1,500 navhist rows; these gates have no 20-year history. Sample every
+  // 5th end date from 2018 and replay D1 / F from W sessions earlier (the z-scores need 272 rows, so W = 2 years leaves ~230 rows of state memory).
+  const o = fx.dgs30;
+  const navFull = fx.navhist;
+  const full = { d1: gateD1(spy, yieldShockZ(g.y30)), f: gateF(spy, g.zf) };
+  const start = dates.findIndex((d) => d >= "2018-01-01");
+
+  for (const years of [2, 3]) {
+    it(`a cold replay over the last ${years} years matches on every sampled end date`, () => {
+      const W = Math.round(252 * years);
+      let n = 0;
+      for (let t = start; t < dates.length; t += 5) {
+        const lo = Math.max(0, t - W);
+        const dd = dates.slice(lo, t + 1);
+        const cl = spy.slice(lo, t + 1);
+        const keep = o.date.map((d: string, i: number) => (d >= dd[0] ? i : -1)).filter((i: number) => i >= 0);
+        const y = maskGap(dd, ffillOnto(dd, keep.map((i: number) => o.date[i]), keep.map((i: number) => o.value[i]), 5));
+        const a = gateD1(cl, yieldShockZ(y));
+        const ks = navFull.date.map((d: string, i: number) => (d >= dd[0] ? i : -1)).filter((i: number) => i >= 0);
+        const nav = { date: ks.map((i: number) => navFull.date[i]), nav: ks.map((i: number) => navFull.nav[i]), shares: ks.map((i: number) => navFull.shares[i]), tna: ks.map((i: number) => navFull.tna[i]) };
+        const b = gateF(cl, rollingZ(netCreationFlow(dd, nav)));
+        const last = cl.length - 1;
+        if (a.state[last] !== full.d1.state[t] || a.half[last] !== full.d1.half[t]) throw new Error(`D1 differs on ${dates[t]} with a ${years}-year window`);
+        if (b.state[last] !== full.f.state[t] || b.half[last] !== full.f.half[t]) throw new Error(`F differs on ${dates[t]} with a ${years}-year window`);
+        n++;
+      }
+      console.log(`warm-up ${years}y: D1 and F, ${n} end dates, 0 mismatches`);
+      expect(n).toBeGreaterThan(100);
+    });
+  }
+});
