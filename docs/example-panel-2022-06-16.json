@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "as_of": "2022-06-16",
+  "computed_at": "2022-06-16T20:05:00.000Z",
+  "indicators": {
+    "e3_trend": {
+      "state": "RISK_OFF",
+      "value": {
+        "half_lot": false,
+        "days_in_state": 4,
+        "days_in_risk_off": 4,
+        "episode": 6,
+        "exit_path": "",
+        "released_via": "",
+        "spy_close": 345.2025,
+        "ema20": 372.517087,
+        "ema50": 385.27187,
+        "sma50": 388.428676,
+        "entry_signal": true,
+        "volatile": true,
+        "selling_pressure": true,
+        "exit_signals": {
+          "vol_contract": false,
+          "higher_low": false,
+          "breadth_thrust": false,
+          "ema_cross": false
+        }
+      },
+      "evidence": "Best portfolio result in backtest (+3.1 pp/yr vs timing placebo); no per-trade benefit; chosen post hoc, unconfirmed out of sample",
+      "source": [
+        "Alpaca SPY daily bars (adjustment=all)",
+        "Alpaca sector SPDR ETF daily bars (breadth)"
+      ],
+      "as_of": "2022-06-16"
+    },
+    "x100_trend": {
+      "state": "RISK_OFF",
+      "value": {
+        "half_lot": false,
+        "days_in_state": 4,
+        "days_in_risk_off": 4,
+        "episode": 8,
+        "exit_path": "",
+        "released_via": "",
+        "spy_close": 345.2025,
+        "ema100": 396.914664,
+        "ema10": 364.793246,
+        "entry_signal": true
+      },
+      "evidence": "Only variant passing all four per-signal criteria, marginally; worse than E3 in the portfolio sim (-1.4 pp/yr)",
+      "source": [
+        "Alpaca SPY daily bars (adjustment=all)"
+      ],
+      "as_of": "2022-06-16"
+    },
+    "momentum": {
+      "state": "NEGATIVE",
+      "value": {
+        "rsi14": 31.289297,
+        "roc20": -0.064334,
+        "spy_close": 345.2025
+      },
+      "evidence": "Standalone momentum gate passed per-signal criteria, but the gain is deferral per se (time cap); adds nothing over E3 / X100",
+      "source": [
+        "Alpaca SPY daily bars (adjustment=all)"
+      ],
+      "as_of": "2022-06-16"
+    },
+    "volatility": {
+      "value": {
+        "rv21": 0.314928,
+        "downside_vol21": 0.276385,
+        "target_rv21": 0.129328,
+        "target_downside_vol21": 0.085491,
+        "a1_mult": 0.410659,
+        "a2_mult": 0.309317,
+        "history_bars": 4292
+      },
+      "evidence": "Confirms as a lot-size scaler (shallower drawdown, small timing gain) but trails E3 by 1.1-1.5 pp/yr; not adopted as a gate",
+      "source": [
+        "Alpaca SPY daily bars (adjustment=all)",
+        "pinned SPY 2005-2016 prefix (expanding-median target)"
+      ],
+      "as_of": "2022-06-16"
+    },
+    "breadth": {
+      "value": {
+        "above_sma50": 0,
+        "above_sma20": 0,
+        "of": 11,
+        "share_above_sma50": 0,
+        "share_above_sma20": 0,
+        "selling_pressure": true,
+        "breadth_thrust": false
+      },
+      "evidence": "Input to E3 (selling pressure, breadth thrust); not tested standalone",
+      "source": [
+        "Alpaca sector SPDR ETF daily bars (adjustment=all)"
+      ],
+      "as_of": "2022-06-16"
+    },
+    "drawdown": {
+      "value": {
+        "drawdown_252d": 0.2301,
+        "high_252d": 448.373,
+        "spy_close": 345.2025,
+        "beyond_entry_threshold": true
+      },
+      "evidence": "Entry filter inside E3 / X100 (>= 6% below 252d high); not tested standalone",
+      "source": [
+        "Alpaca SPY daily bars (adjustment=all)"
+      ],
+      "as_of": "2022-06-16"
+    },
+    "vix_term": {
+      "state": "RISK_ON",
+      "value": {
+        "vix": 29.62,
+        "vix3m": 30.78,
+        "ratio": 0.962313,
+        "backwardation": false,
+        "half_lot": false,
+        "days_in_state": 30,
+        "episode": 0
+      },
+      "evidence": "Failed: frequent false releases (58 of 100 followed by a new SPY low) and worst drawdown of any policy",
+      "source": [
+        "FRED VIXCLS",
+        "FRED VXVCLS"
+      ],
+      "as_of": "2022-06-15"
+    },
+    "credit": {
+      "state": "RISK_ON",
+      "value": {
+        "baa10y": 2.13,
+        "baa10y_obs_date": "2022-06-16",
+        "z": 0.47736,
+        "half_lot": false,
+        "hyg_ief": {
+          "ratio": 0.660522,
+          "sma50": 0.680016,
+          "below_sma50": true,
+          "state": "RISK_OFF"
+        }
+      },
+      "evidence": "Failed: late, 83% time-cap releases, helps 2008 / 2022 only; HYG/IEF proxy gated 31% of days (over budget)",
+      "source": [
+        "FRED BAA10Y",
+        "Alpaca HYG and IEF daily bars (adjustment=all)"
+      ],
+      "as_of": "2022-06-16"
+    },
+    "yield_30y": {
+      "state": "RISK_ON",
+      "value": {
+        "dgs30": 3.35,
+        "change_20d": 0.28,
+        "z": 1.049147,
+        "half_lot": false,
+        "days_in_state": 24,
+        "obs_date": "2022-06-16"
+      },
+      "evidence": "Near miss as E3 overlay (+1.2 pp, 0.8 SD, not significant); standalone rarely fires and missed the Oct 2023 spike",
+      "source": [
+        "US Treasury daily par yield curve (30 Yr)"
+      ],
+      "as_of": "2022-06-16"
+    },
+    "spy_flows": {
+      "state": "RISK_ON",
+      "value": {
+        "flow_20d": -0.00513821,
+        "z": -0.430979,
+        "half_lot": false,
+        "days_in_state": 75,
+        "navhist_last_date": "2022-06-15"
+      },
+      "evidence": "Failed standalone: blind in 2008, costs V-shaped rebounds; no overlay beat E3",
+      "source": [
+        "State Street SPY navhist (shares outstanding, NAV, total net assets), 1-session publication lag"
+      ],
+      "as_of": "2022-06-15"
+    }
+  },
+  "notes": [
+    "vix_term as of 2022-06-15: FRED VIXCLS / VXVCLS lag SPY by 1 session(s)"
+  ]
+}

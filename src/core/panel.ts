@@ -296,6 +296,8 @@ export function buildPanel(b: SeriesBundle, opts: BuildOptions): Panel {
   // ---- F: SPY net-creation flow (State Street navhist)
   if (b.navhist && b.navhist.date.length) {
     try {
+      const navLast = b.navhist.date[b.navhist.date.length - 1];
+      if (t >= 1 && navLast < dates[t - 1]) notes.push(`spy_flows: navhist is stale (latest row ${navLast}, previous session ${dates[t - 1]}); the flow understates recent creations`);
       const flow = netCreationFlow(dates, b.navhist);
       const z = rollingZ(flow);
       if (!Number.isFinite(z[t])) {
