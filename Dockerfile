@@ -17,10 +17,9 @@ ENV NODE_ENV=production \
     PORT=8080
 WORKDIR /app
 COPY --from=build /app/dist/node/cli.mjs ./cli.mjs
-# /data holds the stored panels; mount a volume here. The image runs as the unprivileged "node" user.
+# /data holds the stored panels; mount a volume here (platform volume; no Docker VOLUME instruction, Railway rejects it). The image runs as the unprivileged "node" user.
 RUN mkdir -p /data && chown node:node /data
 USER node
-VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]

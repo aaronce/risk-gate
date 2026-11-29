@@ -275,7 +275,7 @@ docker run --rm -p 8080:8080 -v risk-gate-data:/data \
 ```
 
 The image is a two-stage build on `node:22.23-slim`: the first stage bundles the Node entry with esbuild; the final stage contains only that single file (the bundle has no
-runtime dependencies, so there is no `node_modules`), runs as the unprivileged `node` user, exposes `8080`, declares `VOLUME /data`, and has a `HEALTHCHECK` against `/health`.
+runtime dependencies, so there is no `node_modules`), runs as the unprivileged `node` user, exposes `8080`, writes to `/data` (mount a volume there; Railway rejects the Docker `VOLUME` instruction), and has a `HEALTHCHECK` against `/health`.
 Without the three required variables it exits at start-up naming the missing ones. With a named volume Docker initialises `/data` with the right ownership; with a bind mount, make
 the directory writable by uid 1000. The image contains no market data: upload the volatility prefix after the first start ([Volatility prefix](#volatility-prefix)).
 
