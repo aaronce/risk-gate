@@ -1,15 +1,50 @@
 {
   "name": "risk-gate",
   "version": "1.0.0",
+  "description": "Daily market risk-on / risk-off indicator panel (no composite verdict) as a CLI, an HTTP service and a container; also deployable as a Cloudflare Worker.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aaronce/risk-gate.git"
+  },
+  "homepage": "https://github.com/aaronce/risk-gate#readme",
+  "bugs": {
+    "url": "https://github.com/aaronce/risk-gate/issues"
+  },
+  "keywords": [
+    "risk-on",
+    "risk-off",
+    "market-regime",
+    "indicators",
+    "spy",
+    "backtest",
+    "cli",
+    "cloudflare-workers",
+    "railway",
+    "docker"
+  ],
   "private": true,
   "type": "module",
-  "description": "Daily market risk-on / risk-off indicator panel as a Cloudflare Worker (no composite verdict).",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "risk-gate": "dist/node/cli.mjs"
+  },
+  "files": [
+    "dist/node",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_DATA.md"
+  ],
   "scripts": {
     "test": "vitest run",
     "test:core": "vitest run --project core",
     "test:worker": "vitest run --project worker",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && npm run test",
+    "build:node": "node scripts/build-node.mjs",
+    "start": "npm run build:node && node dist/node/cli.mjs serve",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "bundle-check": "wrangler deploy --dry-run --outdir dist"
@@ -18,6 +53,7 @@
     "@cloudflare/vitest-plugin": "1.5.1",
     "@cloudflare/workers-types": "5.20261104.1",
     "@types/node": "22.19.2",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "4.1.12",
     "wrangler": "4.158.0"

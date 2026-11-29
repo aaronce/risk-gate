@@ -1,0 +1,14 @@
+node_modules
+dist
+test
+docs
+.git
+.github
+.wrangler
+.dev.vars
+.env
+data
+*.md
+!README.md
+Dockerfile
+.dockerignore

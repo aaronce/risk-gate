@@ -9,6 +9,9 @@ export default defineConfig({
         test: { name: "core", include: ["test/core/**/*.test.ts"], environment: "node", globals: true, testTimeout: 60_000 },
       },
       {
+        test: { name: "node", include: ["test/node/**/*.test.ts"], environment: "node", globals: true, testTimeout: 60_000 },
+      },
+      {
         plugins: [
           cloudflareTest({
             wrangler: { configPath: "./wrangler.toml" },
