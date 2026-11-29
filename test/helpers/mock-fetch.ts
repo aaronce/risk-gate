@@ -1,3 +1,4 @@
+import type { Store } from "../../src/service/store.ts";
 // Pure (no fs) test helpers shared by the Node and workerd test projects: a mocked `fetch` serving the live feeds' formats
 // (Alpaca bars JSON with pagination, FRED CSV, Treasury CSV, State Street xlsx bytes) from a `Feeds` object, and an in-memory KV.
 import { SECTOR_ETFS } from "../../src/core/regime.ts";
@@ -97,21 +98,19 @@ export function mockFetch(f: Feeds, opts: MockOptions = {}, xlsx: Uint8Array | n
 }
 
 export const TEST_ENV = { ALPACA_API_KEY_ID: "test-key", ALPACA_API_SECRET_KEY: "test-secret", RISK_GATE_TOKEN: "test-token" };
+export const TEST_CONFIG = { token: "test-token", alpacaKeyId: "test-key", alpacaSecret: "test-secret" };
 
-/** A minimal in-memory KVNamespace (get / put / delete; JSON mode) for Node tests. */
-export function memoryKv(): KVNamespace {
+/** An in-memory Store (JSON round trip, like every real backend) for Node tests. */
+export function memoryStore(): Store & { dump(): Map<string, string> } {
   const m = new Map<string, string>();
   return {
-    async get(key: string, type?: unknown) {
+    async get<T>(key: string) {
       const v = m.get(key);
-      if (v === undefined) return null;
-      return type === "json" || (type as any)?.type === "json" ? JSON.parse(v) : v;
+      return v === undefined ? null : (JSON.parse(v) as T);
     },
-    async put(key: string, value: string) {
-      m.set(key, value);
+    async put(key: string, value: unknown) {
+      m.set(key, JSON.stringify(value));
     },
-    async delete(key: string) {
-      m.delete(key);
-    },
-  } as unknown as KVNamespace;
+    dump: () => m,
+  };
 }

@@ -1,10 +1,11 @@
 import { fetchAlpacaCloses } from "../../src/adapters/alpaca.ts";
 import { fetchFredSeries } from "../../src/adapters/fred.ts";
 import { fetchOk } from "../../src/adapters/http.ts";
-import { parseNavhistXlsx, toIsoDate } from "../../src/adapters/ssga.ts";
+import { fetchSpyNavhist, parseNavhistXlsx, toIsoDate } from "../../src/adapters/ssga.ts";
 import { fetchTreasury30y, parseTreasuryCsv, treasuryUrl } from "../../src/adapters/treasury.ts";
 import { listZip, parseSharedStrings, parseSheetRows } from "../../src/adapters/xlsx.ts";
-import { extrasFx, navhistXlsx, realFeeds } from "../helpers/feeds.ts";
+import { extrasFx, navhistRows, navhistXlsx, realFeeds } from "../helpers/feeds.ts";
+import { buildNavhistXlsx } from "../helpers/xlsx.ts";
 import { mockFetch } from "../helpers/mock-fetch.ts";
 
 const cfg = { keyId: "test-key", secret: "test-secret" };
@@ -103,42 +104,51 @@ describe("Treasury adapter", () => {
   });
 });
 
-describe("State Street navhist xlsx (small in-Worker parser)", () => {
-  it("parses the real workbook: newest row first in the file, ascending out, and every value matches the Python-cleaned CSV fixture", async () => {
+describe("State Street navhist xlsx (small in-Worker parser; synthetic workbook built by the test helper)", () => {
+  it("parses the workbook: newest row first in the file, ascending out, values round-trip exactly", async () => {
     const n = await parseNavhistXlsx(navhistXlsx, 1500);
     expect(n.date.length).toBe(1500);
     expect([...n.date].sort()).toEqual(n.date);
-    expect(n.date.at(-1)).toBe("2026-11-19");
-    // overlap with the extras fixture (built from backtest/data/rg_data/etf/SPY_navhist_clean.csv, NAV rounded to 6 dp, TNA to 2 dp)
-    const m = new Map(n.date.map((d, i) => [d, i] as const));
-    let compared = 0;
-    extrasFx.navhist.date.forEach((d: string, i: number) => {
-      const k = m.get(d);
-      if (k === undefined) return;
-      expect(n.nav[k]).toBeCloseTo(extrasFx.navhist.nav[i], 5);
-      expect(n.shares[k]).toBe(extrasFx.navhist.shares[i]);
-      expect(Math.abs(n.tna[k] - extrasFx.navhist.tna[i]) / extrasFx.navhist.tna[i]).toBeLessThan(1e-9);
-      compared++;
-    });
-    expect(compared).toBeGreaterThan(900);
+    expect(n.date.at(-1)).toBe(extrasFx.navhist.date.at(-1));
+    const last = navhistRows.slice(-1500);
+    expect(n.date).toEqual(last.map((r: any) => r.date));
+    expect(n.nav).toEqual(last.map((r: any) => r.nav));
+    expect(n.shares).toEqual(last.map((r: any) => r.shares));
+    expect(n.tna).toEqual(last.map((r: any) => r.tna));
   });
 
-  it("can read the whole file (5,000+ rows) and stops at the disclaimer block", async () => {
+  it("can read the whole file and stops at the disclaimer block; non-numeric placeholder cells become NaN", async () => {
     const n = await parseNavhistXlsx(navhistXlsx, 99_999);
-    expect(n.date.length).toBeGreaterThan(5700);
-    expect(n.date[0]).toBe("2003-12-01");
-    expect(Number.isNaN(n.shares[0])).toBe(true); // shares are blank before mid-2006
+    expect(n.date.length).toBe(navhistRows.length);
+    const blank = buildNavhistXlsx([...navhistRows.slice(-5), { date: "2000-01-03", nav: 100, shares: null, tna: null }]);
+    const b = await parseNavhistXlsx(blank, 99);
+    expect(b.date[0]).toBe("2000-01-03");
+    expect(Number.isNaN(b.shares[0])).toBe(true);
+    expect(b.date.length).toBe(6);
   });
 
   it("reads only a prefix of the sheet for a small request (the stream is cancelled early)", async () => {
     const n = await parseNavhistXlsx(navhistXlsx, 30);
     expect(n.date.length).toBe(30);
-    expect(n.date.at(-1)).toBe("2026-11-19");
+    expect(n.date.at(-1)).toBe(extrasFx.navhist.date.at(-1));
   });
 
-  it("rejects non-xlsx input and a workbook without the expected header", async () => {
+  it("reads Excel serial-number dates and does not depend on the row order in the file", async () => {
+    const shuffled = [...navhistRows.slice(-50)].reverse();
+    const n = await parseNavhistXlsx(buildNavhistXlsx(shuffled, { serialDates: true }), 50);
+    expect(n.date).toEqual(navhistRows.slice(-50).map((r: any) => r.date));
+  });
+
+  it("rejects non-xlsx input and a workbook without the expected header (layout change)", async () => {
     await expect(parseNavhistXlsx(new Uint8Array([1, 2, 3, 4]))).rejects.toThrow(/not a ZIP/);
     await expect(parseNavhistXlsx(new TextEncoder().encode("<html>blocked</html>".repeat(10)))).rejects.toThrow(/not a ZIP/);
+    await expect(parseNavhistXlsx(buildNavhistXlsx(navhistRows.slice(-20), { noHeader: true }))).rejects.toThrow(/header row/);
+    await expect(parseNavhistXlsx(buildNavhistXlsx(navhistRows.slice(-20), { header: ["Day", "NAV", "Shares", "Net assets"] }))).rejects.toThrow(/header row/);
+  });
+
+  it("a layout change nulls spy_flows only, through the fetch adapter", async () => {
+    const f = mockFetch(feeds, {}, buildNavhistXlsx(navhistRows.slice(-20), { noHeader: true }));
+    await expect(fetchSpyNavhist(f, 20)).rejects.toThrow(/header row/);
   });
 
   it("zip and xml helpers", () => {

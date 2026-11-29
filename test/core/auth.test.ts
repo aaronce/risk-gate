@@ -1,4 +1,4 @@
-import { constantTimeEqual, isAuthorized } from "../../src/worker/auth.ts";
+import { constantTimeEqual, isAuthorized } from "../../src/service/auth.ts";
 
 const req = (h?: string) => new Request("https://x.test/v1/latest", { headers: h ? { authorization: h } : {} });
 

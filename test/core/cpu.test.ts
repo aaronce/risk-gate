@@ -1,14 +1,13 @@
 import { buildPanel } from "../../src/core/panel.ts";
-import { computePanel } from "../../src/worker/compute.ts";
-import type { Env } from "../../src/worker/env.ts";
+import { computePanel } from "../../src/service/compute.ts";
 import { navhistXlsx, realBundle, realFeeds } from "../helpers/feeds.ts";
-import { TEST_ENV, memoryKv, mockFetch } from "../helpers/mock-fetch.ts";
+import { TEST_CONFIG, mockFetch } from "../helpers/mock-fetch.ts";
 
 // CPU time of the scheduled compute path on realistic data sizes (see README, "Workers plan"). Node's process.cpuUsage() counts every
 // thread of the process (V8 GC helpers, the zlib thread pool), so these numbers are an upper bound for the same work in workerd.
 // The first call of a fresh process includes JIT warm-up (a cold isolate); later calls are warm.
 const cpuMs = (t: NodeJS.CpuUsage) => (t.user + t.system) / 1000;
-const env = { RISK_GATE_KV: memoryKv(), ...TEST_ENV } as unknown as Env;
+const env = TEST_CONFIG;
 
 describe("CPU time of the compute path", () => {
   it("measures buildPanel (pure) and the whole fetch+parse+build path, cold then warm", async () => {

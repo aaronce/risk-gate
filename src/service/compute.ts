@@ -9,7 +9,7 @@ import { buildPanel, type DailySeries, type Panel, type SeriesBundle } from "../
 import { SECTOR_ETFS } from "../core/regime.ts";
 import volPrefix from "../data/vol-prefix.json";
 import { addDays } from "./clock.ts";
-import type { Env } from "./env.ts";
+import type { Config } from "./config.ts";
 
 /** Live history requested for SPY / HYG / IEF: Alpaca's daily history starts in 2016 (the pinned prefix covers 2005-2016). */
 export const LONG_START = "2016-01-01";
@@ -37,17 +37,17 @@ export interface GatherOptions {
   asOf?: string;
 }
 
-export function alpacaConfig(env: Env): AlpacaConfig {
-  return { keyId: env.ALPACA_API_KEY_ID, secret: env.ALPACA_API_SECRET_KEY, feed: env.ALPACA_FEED || undefined };
+export function alpacaConfig(config: Config): AlpacaConfig {
+  return { keyId: config.alpacaKeyId, secret: config.alpacaSecret, feed: config.alpacaFeed || undefined };
 }
 
 /** Fetch every feed. SPY failure throws; any other failure becomes a note and a null feed. */
-export async function gatherBundle(env: Env, o: GatherOptions): Promise<SeriesBundle> {
+export async function gatherBundle(config: Config, o: GatherOptions): Promise<SeriesBundle> {
   const { fetchFn, now } = o;
-  const cfg = alpacaConfig(env);
+  const cfg = alpacaConfig(config);
   const anchor = o.asOf ?? now.toISOString().slice(0, 10);
   const sectorStart = addDays(anchor, -SECTOR_LOOKBACK_DAYS);
-  const years = Math.max(1, Math.min(6, Number(env.TREASURY_YEARS) || 3));
+  const years = Math.max(1, Math.min(6, Number(config.treasuryYears) || 3));
   const notes: string[] = [];
 
   const settle = async <T>(label: string, p: Promise<T>): Promise<T | null> => {
@@ -98,8 +98,8 @@ export async function gatherBundle(env: Env, o: GatherOptions): Promise<SeriesBu
 }
 
 /** Fetch and build. `asOf` (backfill) requires SPY to have a bar on that date. */
-export async function computePanel(env: Env, o: GatherOptions): Promise<Panel> {
-  const bundle = await gatherBundle(env, o);
+export async function computePanel(config: Config, o: GatherOptions): Promise<Panel> {
+  const bundle = await gatherBundle(config, o);
   const last = bundle.spy.date[bundle.spy.date.length - 1];
   if (o.asOf && last !== o.asOf) throw new NoBarError(`no SPY bar on ${o.asOf} (latest on or before it: ${last ?? "none"})`);
   return buildPanel(bundle, { computedAt: o.now.toISOString() });

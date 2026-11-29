@@ -2,8 +2,15 @@
 import type { FetchFn } from "../adapters/http.ts";
 import { etClock, isIsoDate, isoDow, isWeekday, MARKET_CLOSE_MINUTES } from "./clock.ts";
 import { computePanel, NoBarError } from "./compute.ts";
-import type { Env } from "./env.ts";
-import { panelKey, recordRun, savePanel, type RunRecord } from "./store.ts";
+import type { Config } from "./config.ts";
+import { panelKey, recordRun, savePanel, type RunRecord, type Store } from "./store.ts";
+
+/** Everything the runtime-agnostic service needs: where to keep data, the configuration, and (optionally) a fetch to use for the feeds. */
+export interface ServiceContext {
+  store: Store;
+  config: Config;
+  fetchFn?: FetchFn;
+}
 
 export interface DailyOptions {
   fetchFn?: FetchFn;
@@ -22,14 +29,15 @@ export interface DailyResult extends RunRecord {
  * and the day is not already stored. Anything else records a skip. Errors are recorded and swallowed (a failed run must not leave the
  * scheduled event retried into a duplicate write).
  */
-export async function runDaily(env: Env, o: DailyOptions): Promise<DailyResult> {
+export async function runDaily(ctx: ServiceContext, o: DailyOptions): Promise<DailyResult> {
+  const { store, config } = ctx;
   const now = o.now ?? new Date();
-  const fetchFn = o.fetchFn ?? fetch;
+  const fetchFn = o.fetchFn ?? ctx.fetchFn ?? fetch;
   const et = etClock(now);
   const at = now.toISOString();
   const done = async (outcome: RunRecord["outcome"], reason: string, date: string | null): Promise<DailyResult> => {
     const rec: RunRecord = { at, trigger: o.trigger, outcome, reason, date };
-    await recordRun(env.RISK_GATE_KV, rec);
+    await recordRun(store, rec);
     return { ...rec, panelDate: outcome === "computed" ? date : null };
   };
 
@@ -41,15 +49,15 @@ export async function runDaily(env: Env, o: DailyOptions): Promise<DailyResult> 
     return done("skipped", "weekend", target);
   }
   if (target === et.date && et.minutes < MARKET_CLOSE_MINUTES) return done("skipped", "before_close", target);
-  if (!o.date && (await env.RISK_GATE_KV.get(panelKey(target))) !== null) return done("skipped", "already_computed", target);
+  if (!o.date && (await store.get(panelKey(target))) !== null) return done("skipped", "already_computed", target);
 
   try {
-    const panel = await computePanel(env, { fetchFn, now, asOf: o.date });
+    const panel = await computePanel(config, { fetchFn, now, asOf: o.date });
     if (panel.as_of !== target) {
       // cron path: SPY's newest bar is not today's (holiday, or the data API has not published the close yet)
       return done("skipped", `latest_spy_bar_${panel.as_of}_not_${target}`, target);
     }
-    await savePanel(env.RISK_GATE_KV, panel);
+    await savePanel(store, panel);
     return done("computed", panel.notes.length ? `ok_with_${panel.notes.length}_notes` : "ok", panel.as_of);
   } catch (err) {
     if (err instanceof NoBarError) return done("skipped", `no_spy_bar_${target}`, target);

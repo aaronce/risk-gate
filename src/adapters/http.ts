@@ -4,7 +4,7 @@ export type FetchFn = typeof fetch;
 
 export const DEFAULT_TIMEOUT_MS = 20_000;
 /** Some public hosts (ssga.com, treasury.gov) reject requests without a browser-like User-Agent. */
-export const UA = "Mozilla/5.0 (compatible; risk-gate-worker/1.0)";
+export const UA = "Mozilla/5.0 (compatible; risk-gate/1.0)";
 
 export async function fetchOk(fetchFn: FetchFn, url: string, init: RequestInit = {}, timeoutMs = DEFAULT_TIMEOUT_MS, label = url): Promise<Response> {
   let res: Response;

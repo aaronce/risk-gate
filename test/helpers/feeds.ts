@@ -2,9 +2,10 @@
 // 2005-2025), as a SeriesBundle (for the pure core) and as a mocked `fetch` (for the adapters and the daily run).
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { addDays } from "../../src/worker/clock.ts";
+import { addDays } from "../../src/service/clock.ts";
 import type { DailySeries, SeriesBundle } from "../../src/core/panel.ts";
 import { SECTOR_ETFS } from "../../src/core/regime.ts";
+import { buildNavhistXlsx } from "./xlsx.ts";
 import volPrefix from "../../src/data/vol-prefix.json";
 
 const FX = path.join(import.meta.dirname, "../fixtures");
@@ -12,7 +13,13 @@ const read = (f: string) => JSON.parse(fs.readFileSync(path.join(FX, f), "utf8")
 export const regimeFx = read("market-regime-golden.json");
 export const contextFx = read("market-regime-context-golden.json");
 export const extrasFx = read("panel-extras-golden.json");
-export const navhistXlsx = new Uint8Array(fs.readFileSync(path.join(FX, "navhist-spy.xlsx")));
+/** A synthetic State Street style workbook built from the last 1,600 rows of the golden navhist series (no vendor file is stored). */
+const NAV_ROWS = 1600;
+export const navhistRows = extrasFx.navhist.date.slice(-NAV_ROWS).map((date: string, i: number) => {
+  const k = extrasFx.navhist.date.length - NAV_ROWS + i;
+  return { date, nav: extrasFx.navhist.nav[k], shares: extrasFx.navhist.shares[k], tna: extrasFx.navhist.tna[k] };
+});
+export const navhistXlsx = buildNavhistXlsx(navhistRows);
 
 const nn = (a: (number | null)[]) => a.map((v) => (v === null ? NaN : v));
 const pick = (dates: string[], vals: number[], from: string, to = "9999-12-31"): DailySeries => {
@@ -59,7 +66,7 @@ export function realBundle(opts: { fredLag?: boolean } = {}): SeriesBundle {
 }
 
 
-export { memoryKv, TEST_ENV } from "./mock-fetch.ts";
+export { memoryStore, TEST_CONFIG } from "./mock-fetch.ts";
 
 /** The bundle a run on `asOf` would have seen: every series cut at `asOf`, FRED VIX / VIX3M one session behind. */
 export function realBundleAsOf(asOf: string): SeriesBundle {

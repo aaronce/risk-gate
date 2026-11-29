@@ -1,20 +1,21 @@
-import { computePanel } from "../../src/worker/compute.ts";
-import { runDaily } from "../../src/worker/daily.ts";
-import type { Env } from "../../src/worker/env.ts";
-import { panelKey, readHealth } from "../../src/worker/store.ts";
+import { computePanel } from "../../src/service/compute.ts";
+import { runDaily } from "../../src/service/daily.ts";
+import type { Config } from "../../src/service/config.ts";
+import type { ServiceContext } from "../../src/service/daily.ts";
+import { panelKey, readHealth } from "../../src/service/store.ts";
 import { LAST_DATE, navhistXlsx, realFeeds } from "../helpers/feeds.ts";
-import { TEST_ENV, memoryKv, mockFetch } from "../helpers/mock-fetch.ts";
+import { TEST_CONFIG, memoryStore, mockFetch } from "../helpers/mock-fetch.ts";
 
 const feeds = realFeeds();
 const fetchOk = (o = {}) => mockFetch(feeds, o, navhistXlsx);
-const mkEnv = (extra: Partial<Env> = {}): Env => ({ RISK_GATE_KV: memoryKv(), ...TEST_ENV, ...extra }) as Env;
+const mkEnv = (extra: Partial<Config> = {}): ServiceContext => ({ store: memoryStore(), config: { ...TEST_CONFIG, ...extra } });
 const AFTER_CLOSE_EST = new Date("2025-12-31T21:05:00Z"); // 16:05 ET, Wednesday 2025-12-31 (the last fixture session)
 const EARLY_EST = new Date("2025-12-31T20:05:00Z"); // the EDT-twin cron firing in winter: 15:05 ET, market still open
 
 describe("computePanel (all feeds mocked, real data)", () => {
   it("fetches every feed and builds a full panel as of SPY's newest bar", async () => {
     const log: string[] = [];
-    const p = await computePanel(mkEnv(), { fetchFn: fetchOk({ log }), now: AFTER_CLOSE_EST });
+    const p = await computePanel(mkEnv().config, { fetchFn: fetchOk({ log }), now: AFTER_CLOSE_EST });
     expect(p.as_of).toBe(LAST_DATE);
     for (const [k, v] of Object.entries(p.indicators)) expect(v, k).not.toBeNull();
     expect(log.length).toBeLessThanOrEqual(30); // Free plan allows 50 subrequests per invocation
@@ -30,7 +31,7 @@ describe("computePanel (all feeds mocked, real data)", () => {
       ["ssga.com", ["spy_flows"]],
     ];
     for (const [host, nulls] of cases) {
-      const p = await computePanel(mkEnv(), { fetchFn: fetchOk({ fail: [host] }), now: AFTER_CLOSE_EST });
+      const p = await computePanel(mkEnv().config, { fetchFn: fetchOk({ fail: [host] }), now: AFTER_CLOSE_EST });
       for (const n of nulls) {
         const ind = (p.indicators as Record<string, any>)[n];
         // credit keeps its HYG/IEF half when only BAA10Y is down
@@ -43,7 +44,7 @@ describe("computePanel (all feeds mocked, real data)", () => {
   });
 
   it("HYG / IEF / one sector down: nothing throws, the affected indicators degrade", async () => {
-    const p = await computePanel(mkEnv(), { fetchFn: fetchOk({ fail: ["/HYG/", "/XLU/"] }), now: AFTER_CLOSE_EST });
+    const p = await computePanel(mkEnv().config, { fetchFn: fetchOk({ fail: ["/HYG/", "/XLU/"] }), now: AFTER_CLOSE_EST });
     expect(p.indicators.credit!.value.hyg_ief).toBeNull();
     expect(p.indicators.e3_trend).toBeNull();
     expect(p.notes.join("\n")).toMatch(/sector ETF XLU unavailable/);
@@ -51,20 +52,20 @@ describe("computePanel (all feeds mocked, real data)", () => {
   });
 
   it("SPY down: the run throws (nothing to describe)", async () => {
-    await expect(computePanel(mkEnv(), { fetchFn: fetchOk({ fail: ["/SPY/"] }), now: AFTER_CLOSE_EST })).rejects.toThrow(/SPY bars/);
+    await expect(computePanel(mkEnv().config, { fetchFn: fetchOk({ fail: ["/SPY/"] }), now: AFTER_CLOSE_EST })).rejects.toThrow(/SPY bars/);
   });
 
   it("a hung feed times out as a note rather than hanging the run", async () => {
-    const p = await computePanel(mkEnv(), { fetchFn: fetchOk({ hang: ["treasury.gov"] }), now: AFTER_CLOSE_EST });
+    const p = await computePanel(mkEnv().config, { fetchFn: fetchOk({ hang: ["treasury.gov"] }), now: AFTER_CLOSE_EST });
     expect(p.indicators.yield_30y).toBeNull();
     expect(p.notes.join("\n")).toMatch(/Treasury 30 Yr unavailable.*timeout/);
   });
 
   it("backfill: asOf cuts every feed at that date", async () => {
-    const p = await computePanel(mkEnv(), { fetchFn: fetchOk(), now: AFTER_CLOSE_EST, asOf: "2025-06-13" });
+    const p = await computePanel(mkEnv().config, { fetchFn: fetchOk(), now: AFTER_CLOSE_EST, asOf: "2025-06-13" });
     expect(p.as_of).toBe("2025-06-13");
     expect(p.indicators.drawdown!.as_of).toBe("2025-06-13");
-    await expect(computePanel(mkEnv(), { fetchFn: fetchOk(), now: AFTER_CLOSE_EST, asOf: "2025-06-14" })).rejects.toThrow(/no SPY bar on 2025-06-14/); // a Saturday
+    await expect(computePanel(mkEnv().config, { fetchFn: fetchOk(), now: AFTER_CLOSE_EST, asOf: "2025-06-14" })).rejects.toThrow(/no SPY bar on 2025-06-14/); // a Saturday
   });
 });
 
@@ -73,11 +74,11 @@ describe("runDaily", () => {
     const env = mkEnv();
     const r = await runDaily(env, { trigger: "cron", now: AFTER_CLOSE_EST, fetchFn: fetchOk() });
     expect(r).toMatchObject({ outcome: "computed", date: LAST_DATE });
-    const day = await env.RISK_GATE_KV.get(panelKey(LAST_DATE), "json");
-    const latest = await env.RISK_GATE_KV.get("panel:latest", "json");
+    const day = await env.store.get(panelKey(LAST_DATE));
+    const latest = await env.store.get("panel:latest");
     expect(day).toEqual(latest);
     expect((day as any).as_of).toBe(LAST_DATE);
-    const h = await readHealth(env.RISK_GATE_KV);
+    const h = await readHealth(env.store);
     expect(h.last_computed_date).toBe(LAST_DATE);
     expect(h.last_run!.outcome).toBe("computed");
   });
@@ -85,13 +86,13 @@ describe("runDaily", () => {
   it("is idempotent per date: a second cron records a routine skip and does not refetch or overwrite", async () => {
     const env = mkEnv();
     await runDaily(env, { trigger: "cron", now: AFTER_CLOSE_EST, fetchFn: fetchOk() });
-    const before = await env.RISK_GATE_KV.get(panelKey(LAST_DATE));
+    const before = await env.store.get(panelKey(LAST_DATE));
     const log: string[] = [];
     const r = await runDaily(env, { trigger: "cron", now: new Date("2025-12-31T22:05:00Z"), fetchFn: fetchOk({ log }) });
     expect(r).toMatchObject({ outcome: "skipped", reason: "already_computed" });
     expect(log).toEqual([]);
-    expect(await env.RISK_GATE_KV.get(panelKey(LAST_DATE))).toBe(before);
-    expect((await readHealth(env.RISK_GATE_KV)).last_skip).toBeNull(); // routine skips do not pose as problems
+    expect(await env.store.get(panelKey(LAST_DATE))).toEqual(before);
+    expect((await readHealth(env.store)).last_skip).toBeNull(); // routine skips do not pose as problems
   });
 
   it("the cron that fires before 16:00 ET (the other DST offset) is a harmless skip: no fetch, nothing stored", async () => {
@@ -100,7 +101,7 @@ describe("runDaily", () => {
     const r = await runDaily(env, { trigger: "cron", now: EARLY_EST, fetchFn: fetchOk({ log }) });
     expect(r).toMatchObject({ outcome: "skipped", reason: "before_close" });
     expect(log).toEqual([]);
-    expect(await env.RISK_GATE_KV.get(panelKey(LAST_DATE))).toBeNull();
+    expect(await env.store.get(panelKey(LAST_DATE))).toBeNull();
   });
 
   it("skips weekends without fetching", async () => {
@@ -116,8 +117,8 @@ describe("runDaily", () => {
     // the data API's newest bar is 2025-12-30 but the clock says 2025-12-31 after the close
     const r = await runDaily(env, { trigger: "cron", now: AFTER_CLOSE_EST, fetchFn: fetchOk({ spyThrough: "2025-12-30" }) });
     expect(r).toMatchObject({ outcome: "skipped", reason: "latest_spy_bar_2025-12-30_not_2025-12-31" });
-    expect(await env.RISK_GATE_KV.get("panel:latest")).toBeNull();
-    const h = await readHealth(env.RISK_GATE_KV);
+    expect(await env.store.get("panel:latest")).toBeNull();
+    const h = await readHealth(env.store);
     expect(h.last_skip!.reason).toMatch(/latest_spy_bar/);
     expect(h.last_computed_date).toBeNull();
   });
@@ -127,8 +128,8 @@ describe("runDaily", () => {
     const r = await runDaily(env, { trigger: "cron", now: AFTER_CLOSE_EST, fetchFn: fetchOk({ fail: ["/SPY/"] }) });
     expect(r.outcome).toBe("error");
     expect(r.reason).toMatch(/SPY bars/);
-    expect(await env.RISK_GATE_KV.get("panel:latest")).toBeNull();
-    expect((await readHealth(env.RISK_GATE_KV)).last_error!.reason).toMatch(/SPY bars/);
+    expect(await env.store.get("panel:latest")).toBeNull();
+    expect((await readHealth(env.store)).last_error!.reason).toMatch(/SPY bars/);
   });
 
   it("a failed feed still stores a panel (degraded) and the run says how many notes it carries", async () => {
@@ -136,7 +137,7 @@ describe("runDaily", () => {
     const r = await runDaily(env, { trigger: "cron", now: AFTER_CLOSE_EST, fetchFn: fetchOk({ fail: ["ssga.com"] }) });
     expect(r.outcome).toBe("computed");
     expect(r.reason).toMatch(/^ok_with_\d+_notes$/);
-    expect(((await env.RISK_GATE_KV.get("panel:latest", "json")) as any).indicators.spy_flows).toBeNull();
+    expect(((await env.store.get("panel:latest")) as any).indicators.spy_flows).toBeNull();
   });
 
   it("manual backfill for a past date overwrites that date but never moves panel:latest backwards", async () => {
@@ -144,8 +145,8 @@ describe("runDaily", () => {
     await runDaily(env, { trigger: "cron", now: AFTER_CLOSE_EST, fetchFn: fetchOk() });
     const r = await runDaily(env, { trigger: "manual", date: "2025-06-13", now: AFTER_CLOSE_EST, fetchFn: fetchOk() });
     expect(r).toMatchObject({ outcome: "computed", date: "2025-06-13" });
-    expect(((await env.RISK_GATE_KV.get(panelKey("2025-06-13"), "json")) as any).as_of).toBe("2025-06-13");
-    expect(((await env.RISK_GATE_KV.get("panel:latest", "json")) as any).as_of).toBe(LAST_DATE);
+    expect(((await env.store.get(panelKey("2025-06-13"))) as any).as_of).toBe("2025-06-13");
+    expect(((await env.store.get("panel:latest")) as any).as_of).toBe(LAST_DATE);
     // recompute of an already stored date overwrites (manual = explicit)
     const again = await runDaily(env, { trigger: "manual", date: "2025-06-13", now: AFTER_CLOSE_EST, fetchFn: fetchOk() });
     expect(again.outcome).toBe("computed");

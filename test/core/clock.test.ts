@@ -1,4 +1,4 @@
-import { etClock } from "../../src/worker/clock.ts";
+import { etClock } from "../../src/service/clock.ts";
 
 describe("New York clock", () => {
   it("16:05 ET is 21:05 UTC in winter (EST) and 20:05 UTC in summer (EDT)", () => {
