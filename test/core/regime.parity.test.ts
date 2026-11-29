@@ -5,7 +5,7 @@ import {
   runGate, computeIndicators, wilderRsi, REGIME_SYMBOLS, type RegimeInput, type Bar,
 } from "../../src/core/regime.ts";
 
-// Golden fixture from the trading repo's backtest/scripts/export_regime_fixture.py (Python backtest/src/backtest/regime.py + momentum.py).
+// Golden fixture from the reference backtest's scripts/export_regime_fixture.py (Python backtest/src/backtest/regime.py + momentum.py).
 const fx = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures/market-regime-golden.json"), "utf8"));
 const dates: string[] = fx.dates;
 const input: RegimeInput = { dates, spy: fx.spy.close, sectors: fx.sectors };

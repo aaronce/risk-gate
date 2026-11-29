@@ -21,7 +21,7 @@ describe("Alpaca adapter", () => {
     expect(log[0]).toContain("adjustment=all");
     expect(log[0]).toContain("timeframe=1Day");
     expect(log[1]).toContain("page_token=700");
-    expect(log[0]).not.toContain("feed="); // default: Alpaca's own, as in the trading system
+    expect(log[0]).not.toContain("feed="); // default: Alpaca's own, as in the reference implementation
     expect(s.date).toEqual(feeds.spy.date);
     expect(s.value).toEqual(feeds.spy.value);
   });

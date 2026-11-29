@@ -6,7 +6,7 @@ import {
 } from "../../src/core/context.ts";
 import prefixJson from "../../src/data/vol-prefix.json";
 
-// Golden fixture from the trading repo's backtest/scripts/export_regime_fixture.py --context (backtest/src/backtest/candidates.py, full 2005-2025 history).
+// Golden fixture from the reference backtest's scripts/export_regime_fixture.py --context (backtest/src/backtest/candidates.py, full 2005-2025 history).
 const fx = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures/market-regime-context-golden.json"), "utf8"));
 const dates: string[] = fx.dates;
 const nan = (a: (number | null)[]) => a.map((v) => (v === null ? NaN : v));

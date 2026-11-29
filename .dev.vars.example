@@ -1,5 +1,8 @@
-# Copy to .dev.vars for `wrangler dev` (gitignored). Never commit real values.
+# Copy to .dev.vars for `wrangler dev` (gitignored), or to .env and `export` it for the CLI / server. Never commit real values.
 ALPACA_API_KEY_ID=
 ALPACA_API_SECRET_KEY=
 RISK_GATE_TOKEN=local-dev-token
 # ALPACA_FEED=iex
+# Node CLI / server only:
+# RISK_GATE_DATA_DIR=./data
+# PORT=8080

@@ -4,7 +4,7 @@ import { ffillOnto, type GateState } from "../../src/core/context.ts";
 import { computeIndicators, SECTOR_ETFS, type RegimeInput } from "../../src/core/regime.ts";
 import { drawdown, gateB, gateD1, gateF, maskGap, netCreationFlow, rollingZ, yieldShockZ } from "../../src/core/extras.ts";
 
-// Goldens from the trading repo's backtest/scripts/export_riskgate_panel_fixture.py (Python candidates.py / riskgate_inputs.py).
+// Goldens from the reference backtest's scripts/export_riskgate_panel_fixture.py (Python candidates.py / riskgate_inputs.py).
 const read = (f: string) => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures", f), "utf8"));
 const fx = read("panel-extras-golden.json");
 const dates: string[] = fx.dates;

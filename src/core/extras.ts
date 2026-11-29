@@ -2,7 +2,7 @@
 // F (SPY net-creation flow z), the SPY drawdown, plus the pure series transforms they need.
 //
 // Each function is a line-by-line port of the Python reference and is pinned by test/fixtures/panel-extras-golden.json, produced by
-// export_riskgate_panel_fixture.py in the trading repo (backtest/scripts/):
+// export_riskgate_panel_fixture.py of the reference backtest (backtest/scripts/):
 //   B   backtest/src/backtest/candidates.py gate_machine on VIX/VIX3M (reports/regime_gate_shortlist.py gate_conds "B")
 //   D1  backtest/src/backtest/riskgate_inputs.py mask_gap / on_calendar / yield_shock_z / d1_conditions
 //   F   backtest/src/backtest/riskgate_inputs.py net_creation_flow / rolling_z / f_conditions

@@ -1,25 +1,58 @@
 # risk-gate
 
-A small Cloudflare Worker that publishes a **daily market risk-on / risk-off indicator panel** for US equities.
+risk-gate publishes a **daily market risk-on / risk-off indicator panel** for US equities. After each US close it fetches public market data, computes a
+set of regime indicators (trend gates on SPY, momentum, volatility, breadth, drawdown, VIX term structure, credit, the 30-year yield, SPY fund flows),
+and reports **each indicator as its own value**: raw numbers, a per-indicator state where that indicator has a threshold rule, and a one-line evidence
+label from the backtests that motivated it. It runs as a **command-line tool**, as an **HTTP service**, and as a **Railway-deployable container**; the same
+code also deploys as a Cloudflare Worker.
 
-Every indicator the research behind it tested is reported **as its own value**: raw numbers, a per-indicator state where that indicator has a
-threshold rule, and a one-line evidence label from the backtests. **There is deliberately no single combined on/off verdict.** The studies found
-no combination that beat its parts, and which indicators to trust is a judgement for the consumer.
+> **Disclaimer.** risk-gate is for informational and research purposes only. It is **not investment advice**, not a recommendation to buy or sell any
+> security, and not a trading signal service. It is provided "as is", **without warranty of any kind** (see [LICENSE](LICENSE)). The evidence labels
+> summarise historical backtests; backtests are not guarantees, several indicators are reported *because they failed* their tests, and past behaviour
+> does not predict future results. You are responsible for your own decisions and for your data rights ([THIRD_PARTY_DATA.md](THIRD_PARTY_DATA.md)).
 
-- Computed once per trading day, after the close (16:05 America/New_York), and stored in Workers KV.
-- Read over a small bearer-token JSON API.
-- Pure TypeScript core, pinned bit-for-bit to the Python backtest by golden fixtures.
-- All feeds fail open: a feed that is down nulls its own indicators and adds a line to `notes`. Nothing is ever defaulted to risk-on.
+**What this is not.**
+- It is **not a single risk-on/off switch.** There is deliberately no combined verdict, score or vote: the studies found no combination that beat its parts,
+  and which indicators to trust is the consumer's judgement.
+- It is not a data vendor. It holds no market data of its own; you supply your own Alpaca market-data keys and the other feeds are public downloads.
+- It is not a trading system: it never places orders and needs no trading permission.
+- It does not default to "risk-on" when data is missing. A feed that is down nulls its own indicators and adds a line to `notes`.
 
-Contents: [Indicators](#indicators) | [Output](#output) | [API](#api) | [Consumer notes](#consumer-notes) | [Terminology](#terminology) | [Setup](#setup) |
-[Configuration](#configuration) | [Data feeds](#data-feeds-and-lags) | [Workers plan](#workers-plan) | [Parity and tests](#parity-and-tests)
+Contents: [Quick start](#quick-start) | [Indicators](#indicators) | [Output](#output) | [API](#api) | [CLI](#cli) | [Consumer notes](#consumer-notes) | [Terminology](#terminology) |
+[Configuration](#configuration) | [Deploy on Railway](#deploy-on-railway) | [Docker](#docker) | [Cloudflare Worker](#cloudflare-worker) | [Data feeds](#data-feeds-and-lags) | [Parity and tests](#parity-and-tests)
+
+## Quick start
+
+You need Node 22+ and your own [Alpaca](https://alpaca.markets) market-data keys (a free paper account is enough; only `data.alpaca.markets` is used).
+
+**CLI**
+
+```bash
+git clone https://github.com/aaronce/risk-gate && cd risk-gate
+npm ci && npm run build:node
+export ALPACA_API_KEY_ID=...  ALPACA_API_SECRET_KEY=...
+node dist/node/cli.mjs compute --pretty        # fetch, compute, print a table, store under ./data
+node dist/node/cli.mjs latest --json           # read the stored panel back
+# or `npm link` once and use `risk-gate compute`
+```
+
+**HTTP service (local)**
+
+```bash
+export RISK_GATE_TOKEN=$(openssl rand -hex 32)
+npm start                                       # builds, then serves on :8080 with the daily scheduler
+curl -fsS localhost:8080/health
+curl -fsS -H "Authorization: Bearer $RISK_GATE_TOKEN" localhost:8080/v1/latest
+```
+
+**Docker**: see [Docker](#docker). **Railway**: see [Deploy on Railway](#deploy-on-railway). **Cloudflare Worker**: see [Cloudflare Worker](#cloudflare-worker).
 
 ## Indicators
 
 State vocabulary for the gates: `RISK_ON`, `RISK_OFF`, `RISK_ON_STAGED` (released from risk-off but not yet normalised; `half_lot: true` after a
 20-session time release). Every gate uses the same machine: enter, release after a number of consecutive closes, force a release after 20 sessions
 in risk-off, and re-enter from the staged state only on a new low (`lower_low`). Evidence labels are the strings the API returns; the study
-sections are in `backtest/reports/regime_gate_study.md` of the trading repository.
+sections are in the reference backtest's regime-gate study (see [Parity and tests](#parity-and-tests)).
 
 | Indicator | What it reports | State rule | Evidence label |
 |---|---|---|---|
@@ -80,19 +113,20 @@ golden fixtures by the test suite, which fails if they go stale):
 
 ## API
 
-All endpoints return JSON. Everything except `/health` needs `Authorization: Bearer <RISK_GATE_TOKEN>` (compared in constant time; an unset secret rejects every request).
+All endpoints return JSON and are identical on every runtime (Worker, Node server, container). Everything except `/health` needs
+`Authorization: Bearer <RISK_GATE_TOKEN>` (compared in constant time; an unset token rejects every request).
 
 | Endpoint | Description | Cache-Control |
 |---|---|---|
+| `GET /health` (no auth) | `last_computed_date`, `last_computed_at`, `last_run`, `last_skip`, `last_error` | `no-store` |
 | `GET /v1/latest` | the newest panel (404 until the first run) | `private, max-age=60` |
 | `GET /v1/panel/YYYY-MM-DD` | the stored panel for a session (404 if none, 400 if malformed) | `private, max-age=3600` |
-| `GET /v1/schema` | description of every indicator, field, state rule, evidence label and source | `private, max-age=3600` |
-| `GET /health` (no auth) | `last_computed_date`, `last_computed_at`, `last_run`, `last_skip`, `last_error` | `no-store` |
-| `POST /v1/recompute?date=YYYY-MM-DD` | manual backfill or retry: computes that session from the live feeds and overwrites its stored panel (never moves `panel:latest` backwards). 422 with a reason when it cannot (weekend, future, no SPY bar, today before the close), 502 on an upstream error. Without `date` it behaves like the cron (skips if today is already stored). | `no-store` |
+| `GET /v1/schema` | description of every indicator, field, state rule, evidence label and source (the **panel field reference**; the source is [`src/core/schema.ts`](src/core/schema.ts)) | `private, max-age=3600` |
+| `POST /v1/recompute?date=YYYY-MM-DD` | manual backfill or retry: computes that session from the live feeds and overwrites its stored panel (never moves `panel:latest` backwards). 422 with a reason when it cannot (weekend, future, no SPY bar, today before the close), 502 on an upstream error. Without `date` it behaves like the scheduler (skips if today is already stored). | `no-store` |
 
 ```bash
-export RISK_GATE_URL=https://risk-gate.<your-subdomain>.workers.dev
-export RISK_GATE_TOKEN=...   # the secret you set at setup
+export RISK_GATE_URL=https://your-service.example      # Railway domain, Worker URL, or http://localhost:8080
+export RISK_GATE_TOKEN=...                              # the token you set at deploy time
 
 # the newest panel, and just E3 + the credit and 30-year-yield states
 curl -fsS -H "Authorization: Bearer $RISK_GATE_TOKEN" "$RISK_GATE_URL/v1/latest" \
@@ -109,18 +143,35 @@ curl -fsS -X POST -H "Authorization: Bearer $RISK_GATE_TOKEN" "$RISK_GATE_URL/v1
 curl -fsS "$RISK_GATE_URL/health"
 ```
 
+## CLI
+
+`risk-gate <command> [options]` (`dist/node/cli.mjs` after `npm run build:node`; `npm link` or `npm install -g .` puts `risk-gate` on your PATH).
+
+| Command | What it does |
+|---|---|
+| `compute [--date YYYY-MM-DD] [--json\|--pretty] [--no-store]` | fetch the feeds, build the panel, print it, store it in the data directory (unless `--no-store`). `--date` backfills a session |
+| `latest` / `panel <YYYY-MM-DD>` | print a stored panel (local data dir, or a deployed instance with `--remote`) |
+| `schema` | print the field reference as JSON |
+| `health` | last run / skip / error record |
+| `serve` | the HTTP server plus the daily scheduler (what the container runs) |
+| `--help`, `--version` | |
+
+Output: `--json` prints the raw panel; `--pretty` prints a table of indicator, state, key value and as-of; the default is the table on a terminal and JSON when piped.
+`--remote <url>` (or `RISK_GATE_URL`) with `--token` (or `RISK_GATE_TOKEN`) makes `latest`, `panel`, `health` and `schema` call a deployed instance instead of the local data
+directory (prefer the environment variable for the token: a flag is visible in process listings). Exit codes: **0** ok, **1** error (feed, network, auth, not found), **2** usage.
+
 ## Consumer notes
 
 - Check `as_of` against the session you care about, and `notes` for degraded inputs, before using a value. A `null` indicator means "unknown", never "risk-on".
 - The panel describes the close of `as_of`; it would govern an order placed for the **next** session.
-- The trading system that this was extracted from used E3 as its primary shadow gate, X100a-M10 as a second opinion, and mapped a gate state to an action as:
+- One way a consumer might use the panel (the reference implementation's convention; yours may differ): E3 as the primary gate, X100a-M10 as a second opinion, and
   `RISK_OFF` defers a new single-stock buy until release, `RISK_ON_STAGED` with `half_lot` allows only half a lot, anything else buys full size. That mapping is the
   consumer's; this service only reports states.
 - The A1 / A2 multipliers are lot-size scalers (`lot x multiplier`), not gates.
 
 ## Terminology
 
-The backtest and the trading repository's internal code use `NORMAL` / `CORRECTION` / `RECOVERING`. This service publishes the risk-on / risk-off names only:
+The backtest uses `NORMAL` / `CORRECTION` / `RECOVERING`. This service publishes the risk-on / risk-off names only:
 
 | Backtest name | Published state | Meaning |
 |---|---|---|
@@ -131,54 +182,94 @@ The backtest and the trading repository's internal code use `NORMAL` / `CORRECTI
 Other backtest terms: `TIME_RELEASE` = the 20-session forced release (half lot); `lower_low` = from the staged state, re-entry needs a close below the prior low;
 `M_mkt` = the `momentum` indicator; `A1` / `A2` = `volatility.a1_mult` / `a2_mult`; `B` = `vix_term`; `C` / `C-h` = `credit`; `D1` = `yield_30y`; `F` = `spy_flows`.
 
-## Setup
+## Configuration
 
-You need a Cloudflare account on the **Workers Paid plan** (see [Workers plan](#workers-plan)), an Alpaca account (paper is fine; market-data keys only), and this repository on GitHub.
-Nothing in the repository deploys itself: Cloudflare Workers Builds builds and deploys from GitHub.
+All runtimes read the same settings (Worker: secrets and `[vars]`; Node and container: environment variables).
 
-1. **Create the KV namespace** and put its id in `wrangler.toml` (replace `REPLACE_WITH_KV_NAMESPACE_ID`):
+| Variable | Required | Default | Purpose |
+|---|---|---|---|
+| `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY` | yes (compute, serve) | | your Alpaca market-data keys |
+| `RISK_GATE_TOKEN` | yes (serve, Worker) | | bearer token for `/v1/*`; generate one with `openssl rand -hex 32` |
+| `ALPACA_FEED` | no | unset (Alpaca's default for your plan, as the reference backtest's bar fetch does) | `sip` or `iex` |
+| `TREASURY_YEARS` | no | `3` | calendar years of Treasury CSV fetched for the 30-year yield (1-6, one request per year). Two years already reproduced the full-history D1 state on every sampled date; see the warm-up tests |
+| `PORT` | no | `8080` | Node server port (listens on `0.0.0.0`) |
+| `RISK_GATE_DATA_DIR` | no | `./data` (`/data` in the image) | where the filesystem store writes |
+| `RISK_GATE_SCHEDULER` | no | on | `off` disables the in-process timer (serve stored panels only) |
+| `TZ` | no | | not used: the schedule is always America/New_York |
+
+## Deploy on Railway
+
+The container runs one process: the HTTP server plus an in-process scheduler that computes the panel at **16:05 America/New_York** on weekdays and retries at **16:20 and
+16:35** (a delayed Alpaca daily bar is picked up; each day is computed once). It also computes on startup if today's panel is missing and the market has closed. Panels are
+kept as JSON files in a volume.
+
+1. **New project from the GitHub repo.** Railway dashboard > New Project > Deploy from GitHub repo > pick your fork of this repository. Railway reads `railway.json` and builds
+   the `Dockerfile`; the healthcheck path is `/health`.
+2. **Add a Volume** to the service (right-click the service > Attach volume, or Cmd/Ctrl-K > "volume") and set the **mount path to `/data`**.
+   Railway mounts volumes as root while the image runs as the unprivileged `node` user, so also set the service variable **`RAILWAY_RUN_UID=0`** (otherwise the server stops at
+   start-up with "data directory ... is not writable").
+3. **Set the three secrets** as service variables (Variables tab): `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, `RISK_GATE_TOKEN` (`openssl rand -hex 32`).
+   Optional: `ALPACA_FEED` (`iex` or `sip`), `TREASURY_YEARS`, `TZ` (ignored by the schedule; only affects log timestamps). `RISK_GATE_DATA_DIR=/data` is already the image default.
+4. **Generate a domain** (Settings > Networking > Generate Domain). Railway injects `PORT`; the server honours it.
+5. **Check it:**
+
+```bash
+export RISK_GATE_URL=https://<your-service>.up.railway.app
+export RISK_GATE_TOKEN=...                       # the value you set in step 3
+curl -fsS "$RISK_GATE_URL/health"                # open endpoint, {"status":"ok",...}
+curl -s -o /dev/null -w "%{http_code}\n" "$RISK_GATE_URL/v1/latest"                                   # 401 without the token
+curl -fsS -X POST -H "Authorization: Bearer $RISK_GATE_TOKEN" \
+  "$RISK_GATE_URL/v1/recompute?date=<last trading day>" | jq .as_of                                   # first panel without waiting for 16:05 ET
+curl -fsS -H "Authorization: Bearer $RISK_GATE_TOKEN" "$RISK_GATE_URL/v1/latest" | jq .indicators.e3_trend.state
+```
+
+**Run exactly one replica.** The filesystem store and the in-process scheduler assume a single process: do not scale the service above 1 replica (`railway.json` sets
+`numReplicas: 1`), and do not mount the same volume into two services. Redeploys briefly stop the service; the startup catch-up fills any missed session, and `POST /v1/recompute?date=` backfills any day.
+Without a volume the panels are lost on every redeploy (the next run recomputes only the newest day).
+
+## Docker
+
+```bash
+docker build -t risk-gate .
+docker run --rm -p 8080:8080 -v risk-gate-data:/data \
+  -e ALPACA_API_KEY_ID -e ALPACA_API_SECRET_KEY -e RISK_GATE_TOKEN risk-gate
+```
+
+The image is a two-stage build on `node:22.23-slim`: the first stage bundles the Node entry with esbuild; the final stage contains only that single file (the bundle has no
+runtime dependencies, so there is no `node_modules`), runs as the unprivileged `node` user, exposes `8080`, declares `VOLUME /data`, and has a `HEALTHCHECK` against `/health`.
+Without the three required variables it exits at start-up naming the missing ones. With a named volume Docker initialises `/data` with the right ownership; with a bind mount, make
+the directory writable by uid 1000.
+
+## Cloudflare Worker
+
+The Worker entry (`src/worker/index.ts`) is a thin adapter over the same router and daily run, with Workers KV as the store and two cron triggers. You need a Cloudflare account on the
+**Workers Paid plan** (see [Workers plan](#workers-plan-cloudflare-only)), an Alpaca account, and this repository on GitHub. Nothing in the repository deploys itself: Cloudflare Workers
+Builds builds and deploys from GitHub.
+
+1. **Create the KV namespace** and put its id in `wrangler.toml` (replace `REPLACE_WITH_KV_NAMESPACE_ID`; the id is not a secret):
    ```bash
    npx wrangler kv namespace create RISK_GATE_KV
    ```
-   Commit the id (it is not a secret). The binding name must stay `RISK_GATE_KV`.
-2. **Set the secrets** (Dashboard: Workers & Pages > risk-gate > Settings > Variables and Secrets, or `wrangler secret put`):
-   - `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`: Alpaca market-data keys. Only the market data API (`data.alpaca.markets`) is used; no orders, no account endpoints.
-   - `RISK_GATE_TOKEN`: the bearer token your consumers send. Generate one: `openssl rand -hex 32`.
-   Workers Builds needs the Worker to exist before secrets can be attached: create it by connecting the repository first (step 3), then add the secrets.
-3. **Connect Workers Builds to the repository:** Dashboard > Workers & Pages > Create > Import a repository > `aaronce/risk-gate`, production branch `main`.
-   - Root directory: `/`
-   - **Build command: `npm run build`** (runs `npm run typecheck && npm run test`, so a type error or a parity mismatch fails the build before anything is deployed)
-   - **Deploy command: `npx wrangler deploy`**
-   - The install step runs `npm ci`; `.npmrc` sets `legacy-peer-deps=true`, which the pinned test-tool versions need.
-   Every push to `main` then builds, tests, and deploys. The cron triggers in `wrangler.toml` are applied by the deploy.
-4. **Check it:** `curl $RISK_GATE_URL/health` returns `{"status":"ok",...}`. To avoid waiting for the first cron, run
-   `curl -X POST -H "Authorization: Bearer $RISK_GATE_TOKEN" "$RISK_GATE_URL/v1/recompute?date=<last trading day>"`.
+   The binding name must stay `RISK_GATE_KV`.
+2. **Set the secrets** (Dashboard > Workers & Pages > risk-gate > Settings > Variables and Secrets, or `wrangler secret put`): `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY`, `RISK_GATE_TOKEN`.
+   Workers Builds needs the Worker to exist before secrets can be attached: connect the repository first (step 3), then add the secrets.
+3. **Connect Workers Builds to the repository:** Dashboard > Workers & Pages > Create > Import a repository, production branch `main`. Build command **`npm run build`**
+   (typecheck and tests, so a type error or parity mismatch fails before deploy), deploy command **`npx wrangler deploy`**. The install step runs `npm ci`; `.npmrc` sets
+   `legacy-peer-deps=true`, which the pinned test-tool versions need.
+4. **Check it:** `curl $RISK_GATE_URL/health`; to avoid waiting for the first cron, `curl -X POST -H "Authorization: Bearer $RISK_GATE_TOKEN" "$RISK_GATE_URL/v1/recompute?date=<last trading day>"`.
 
-The two crons, `5 21 * * 1-5` and `5 20 * * 1-5` (UTC), put one run at 16:05 ET under both EST (21:05 UTC) and EDT (20:05 UTC). The handler checks the New York
-clock itself, so the run that fires at the wrong local time (15:05 ET in winter, 17:05 ET in summer) is a harmless skip, and a day is never computed from a
-partial bar.
+The two crons, `5 21 * * 1-5` and `5 20 * * 1-5` (UTC), put one run at 16:05 ET under both EST and EDT. The handler checks the New York clock itself, so the run that fires at the wrong
+local time is a harmless skip, and a day is never computed from a partial bar. Local development: `npx wrangler dev --test-scheduled` (secrets in `.dev.vars`, see `.dev.vars.example`);
+`npm run bundle-check` runs `wrangler deploy --dry-run` (no credentials needed).
 
-Local development: `npm install`, `npm test`, `npm run typecheck`, `npx wrangler dev --test-scheduled` (put the secrets in `.dev.vars`, see `.dev.vars.example`).
-`npm run bundle-check` runs `wrangler deploy --dry-run` (needs no credentials).
-
-### What a scheduled run does
+### What a scheduled run does (every runtime)
 
 1. Weekday? After 16:00 ET? Not already computed for today's date? Otherwise record a skip (`weekend`, `before_close`, `already_computed`) and stop.
-2. Fetch all feeds in parallel (about 21 subrequests), build the panel.
+2. Fetch all feeds in parallel (about 21 requests), build the panel.
 3. If SPY's newest bar date is not today's New York date (a market holiday, or the data API has not published the close yet), record a skip and store nothing.
 4. Write `panel:YYYY-MM-DD` and `panel:latest` (only if not older than the current latest), then `meta:health`.
 
-An upstream failure of SPY is recorded as `last_error` in `/health` (the run is not retried automatically: the next cron or a `POST /v1/recompute` does it).
-Routine skips do not overwrite `last_skip`, so it only ever shows something that needs a look.
-
-## Configuration
-
-Secrets are listed above. Optional plain variables (`wrangler.toml` `[vars]` or the dashboard):
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `ALPACA_FEED` | unset (Alpaca's default for your plan, exactly as the trading system's bar fetch does) | `sip` or `iex` |
-| `TREASURY_YEARS` | `3` | calendar years of Treasury CSV fetched for the 30-year yield (1-6, one request per year). Two years already reproduced the full-history D1 state on every sampled date; see the warm-up tests |
+An upstream failure of SPY is recorded as `last_error` in `/health`; the next scheduler slot or a `POST /v1/recompute` retries it. Routine skips do not overwrite `last_skip`.
 
 ## Data feeds and lags
 
@@ -192,17 +283,19 @@ Secrets are listed above. Optional plain variables (`wrangler.toml` `[vars]` or 
 **Alpaca recent-data caveat.** Some Alpaca plans restrict very recent data (the SIP feed on free data subscriptions is delayed 15 minutes). A 16:05 ET run may therefore
 not see today's daily bar yet; the run then records `latest_spy_bar_<date>_not_<today>` as a skip and stores nothing. If that happens in practice, set `ALPACA_FEED=iex`, or add a later
 cron (for example `20 21 * * 1-5` and `20 20 * * 1-5`: the run is idempotent per date, so extra crons cost nothing), or call `POST /v1/recompute?date=`.
+The Node server already retries at 16:20 and 16:35 ET.
 
 ### spy_flows and the xlsx parser
 
 State Street publishes the SPY history only as an `.xlsx` workbook. No parsing library is used. `src/adapters/xlsx.ts` is a ~150-line reader: it reads the ZIP central
 directory, inflates the two needed parts with the platform's native `DecompressionStream("deflate-raw")`, and scans the XML for cells. The sheet is newest-first, so only a prefix
 of the sheet is inflated (the stream is cancelled once enough rows are read; 1,500 rows is about 400 KB of XML out of 1.3 MB). It handles shared strings, inline strings, numeric
-cells and both `d-Mon-yyyy` text dates and Excel serial dates; it does not handle ZIP64, encryption or multi-sheet navigation. It is tested against the real workbook (every parsed NAV,
-share count and total-net-assets value matches the Python-cleaned file over 900+ overlapping days). If State Street changes the layout (the header row must contain `Date`, `NAV`,
+cells and both `d-Mon-yyyy` text dates and Excel serial dates; it does not handle ZIP64, encryption or multi-sheet navigation. It is tested against a small synthetic workbook that the test helper builds (`test/helpers/xlsx.ts`; no vendor file is stored in this repository). If State Street changes the layout (the header row must contain `Date`, `NAV`,
 `Shares Outstanding`, `Total Net Assets`), `spy_flows` becomes `null` with a note, and nothing else is affected.
 
-## Workers plan
+## Workers plan (Cloudflare only)
+
+This section applies only to the Worker deployment; the Node server and container have no such limit.
 
 **The scheduled compute needs the Paid plan.** The Free plan allows 10 ms of CPU time per invocation; the Paid plan's default is 30 s (configurable up to 5 minutes, `[limits] cpu_ms`).
 Measured on realistic data sizes (`test/core/cpu.test.ts`: SPY / HYG / IEF 2,514 bars, sector ETFs 2,262 bars each, VIX / VIX3M 2,941 rows each, BAA10Y 5,749 rows, Treasury 2,897 rows,
@@ -221,12 +314,15 @@ plan's 50. Workers Builds has its own build-minute allowance; the build (typeche
 
 ## Parity and tests
 
-`npm test` runs two Vitest projects: `core` (plain Node, the pure functions against large golden fixtures) and `worker` (inside workerd through `@cloudflare/vitest-plugin`: real KV binding,
-routes, auth, the scheduled handler; all outbound `fetch` is stubbed, nothing touches the network). `npm run typecheck` runs `tsc`.
+`npm test` runs three Vitest projects: `core` (plain Node, the pure functions against large golden fixtures, the adapters and the daily run), `node` (the filesystem store, scheduler,
+HTTP server and CLI) and `worker` (inside workerd through `@cloudflare/vitest-plugin`: real KV binding, routes, auth, the scheduled handler). All outbound `fetch` is stubbed; nothing
+touches the network. `npm run typecheck` runs `tsc`; CI runs both on every push and pull request.
 
-Golden fixtures (in `test/fixtures/`) come from the Python backtest in the trading repository; each indicator's TypeScript must reproduce them exactly (tolerance 1e-8 relative on floats, exact on states, half-lot flags and episode ids):
+The indicator core is a port of a Python backtest (the reference implementation). Golden fixtures in `test/fixtures/` are produced by that backtest's exporter scripts; each indicator's
+TypeScript must reproduce them exactly (tolerance 1e-8 relative on floats, exact on states, half-lot flags and episode ids). The fixtures contain only derived numeric series (see
+[THIRD_PARTY_DATA.md](THIRD_PARTY_DATA.md)).
 
-| Indicator | Reference | Fixture | Days compared | Mismatches |
+| Indicator | Reference function | Fixture | Days compared | Mismatches |
 |---|---|---|---|---|
 | `e3_trend`, `x100_trend`, `momentum`, shared indicators | `regime.py`, `momentum.py` | `market-regime-golden.json` | 2,262 | 0 |
 | `volatility` (rv21, downside vol, A1, A2), `credit` (BAA10Y z, gate C, gate C-h) | `candidates.py` | `market-regime-context-golden.json` | 5,180 | 0 |
@@ -236,11 +332,15 @@ Golden fixtures (in `test/fixtures/`) come from the Python backtest in the tradi
 | `breadth` (counts and denominator) | `regime.compute_regime` expressions, cross-checked against its `breadth50` / `breadth20` | `panel-breadth-golden.json` | 2,262 | 0 |
 | `drawdown` | `riskgate_inputs.drawdown` | `panel-extras-golden.json`, `panel-breadth-golden.json` | 2,766 + 2,262 | 0 |
 
-Also tested: the warm-up window for the trend gates (500 bars reproduces a full-history replay on every sampled date), a cold start of D1 / F on 2-3 years of data (0 mismatches over 403 sampled end dates 2018-2025), the vol-prefix splice, the
-adapters (pagination, retries, timeouts, CSV and xlsx formats), every missing-input path, the daily run's skip / idempotence / DST logic, and the HTTP surface.
+Also tested: the warm-up window for the trend gates (500 bars reproduces a full-history replay on every sampled date), a cold start of D1 / F on 2-3 years of data (0 mismatches over 403 sampled end
+dates 2018-2025), the vol-prefix splice, the adapters (pagination, retries, timeouts, CSV and xlsx formats), every missing-input path, the daily run's skip / idempotence / DST logic, the
+scheduler's slots, and the HTTP surface on both runtimes. The `spy_flows` parity comes from the extras golden; the xlsx parser is tested on a synthetic workbook.
 
-**Regenerating the fixtures.** `market-regime-golden.json` and `market-regime-context-golden.json` are copies of the trading repository's own fixtures (`src/trading/__fixtures__/`); the others come from
-`backtest/scripts/export_riskgate_panel_fixture.py` in the trading repository (run it with the backtest `.venv`; it reads cached data only and takes `--out-dir` pointing here). See `CLAUDE.md`
-for the rule: any change to an indicator's definition updates the fixtures from the exporter in the same change.
+**Regenerating the fixtures.** Any change to an indicator's definition updates the fixtures from the reference backtest's exporters in the same change (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+If you do not have the reference backtest, you can still run every test; you just cannot regenerate the goldens.
 
-Not covered by parity, by design: the HTTP adapters against the live services (no credentials here, and never the live Alpaca API from tests), and the live feeds' own revisions.
+Not covered by parity, by design: the HTTP adapters against the live services (never the live Alpaca API from tests), and the live feeds' own revisions.
+
+## License
+
+[MIT](LICENSE) for the code. Data you fetch remains subject to its providers' terms: [THIRD_PARTY_DATA.md](THIRD_PARTY_DATA.md). Security reports: [SECURITY.md](SECURITY.md).

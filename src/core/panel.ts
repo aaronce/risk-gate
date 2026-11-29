@@ -192,7 +192,7 @@ export function buildPanel(b: SeriesBundle, opts: BuildOptions): Panel {
     };
   }
 
-  // ---- long calendar: the pinned prefix spliced in front of the live SPY bars (as the trading system does)
+  // ---- long calendar: the pinned prefix spliced in front of the live SPY bars (as the reference implementation does)
   const sp = splicePrefix(b.volPrefix, { dates: b.spy.date, close: b.spy.value });
   if (!sp.spliced) notes.push(b.volPrefix ? "vol prefix not anchored (no common date with live SPY bars): expanding median uses live history only" : "vol prefix missing: expanding median uses live history only");
   const dates = sp.dates;

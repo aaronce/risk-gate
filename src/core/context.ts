@@ -1,5 +1,5 @@
 // Context fields and the research-shortlist gates: A vol-scaled lot multipliers (A1 / A2) and credit gates C (BAA10Y z) and C-h (HYG/IEF).
-// Pure TypeScript port of backtest/src/backtest/candidates.py, ported unchanged from the trading system's risk-gate-context.ts
+// Pure TypeScript port of backtest/src/backtest/candidates.py, ported unchanged from the reference implementation's TypeScript port
 // (parity-pinned by test/fixtures/market-regime-context-golden.json). Study: backtest/reports/regime_gate_study.md, section
 // "Research shortlist backtest (A vol-scaled lots, B VIX term structure, C credit)".
 //

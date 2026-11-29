@@ -17,7 +17,7 @@ enabled = true
 
 # Optional, non-secret configuration (see README, "Configuration"):
 # [vars]
-# ALPACA_FEED = "sip"        # or "iex"; unset = Alpaca's default for your plan, as the trading system does
+# ALPACA_FEED = "sip"        # or "iex"; unset = Alpaca's default for your plan, as the reference implementation does
 # TREASURY_YEARS = "3"       # calendar years of Treasury CSV fetched for the 30-year yield (default 3)
 
 # Secrets (never put these in this file):  wrangler secret put ALPACA_API_KEY_ID | ALPACA_API_SECRET_KEY | RISK_GATE_TOKEN

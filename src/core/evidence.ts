@@ -1,4 +1,4 @@
-// One-line evidence labels, written from the backtest studies in the trading repository (backtest/reports/regime_gate_study.md).
+// One-line evidence labels, written from the backtest studies (backtest/reports/regime_gate_study.md).
 // Each label is deliberately short and says what the study found, including negative results. Verdict language follows the studies'
 // pre-registered criteria; "no per-trade benefit" = the early-stop-out criterion (C2 / T2) was not passed.
 // If a study is re-run and a verdict changes, change the label here AND bump the schema description in schema.ts.

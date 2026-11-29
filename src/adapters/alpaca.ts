@@ -1,4 +1,4 @@
-// Alpaca market data REST v2, daily bars (read-only; never the trading API). Matches how the trading system's fetchBars gets bars:
+// Alpaca market data REST v2, daily bars (read-only; never the trading API). Matches the reference backtest's data fetch:
 // `timeframe=1Day`, `adjustment=all` (split/dividend adjusted), the feed left to Alpaca's default unless ALPACA_FEED is set.
 // `https://data.alpaca.markets/v2/stocks/{symbol}/bars`, paginated with `page_token`.
 import type { DailySeries } from "../core/panel.ts";
@@ -10,7 +10,7 @@ const MAX_PAGES = 20;
 export interface AlpacaConfig {
   keyId: string;
   secret: string;
-  /** "sip" | "iex"; unset = Alpaca's default for the account (what the trading system's SDK call does). */
+  /** "sip" | "iex"; unset = Alpaca's default for the account (what the reference implementation's SDK call does). */
   feed?: string;
   /** Test hook / alternative host. */
   baseUrl?: string;
