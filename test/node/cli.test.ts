@@ -4,8 +4,10 @@ import * as path from "node:path";
 import { run, USAGE, type Io } from "../../src/node/cli.ts";
 import { formatPanel } from "../../src/node/format.ts";
 import { handle } from "../../src/service/router.ts";
-import { navhistXlsx, realFeeds } from "../helpers/feeds.ts";
+import { navhistXlsx, realFeeds, seededStore } from "../helpers/feeds.ts";
 import { memoryStore, mockFetch, TEST_CONFIG } from "../helpers/mock-fetch.ts";
+import { VOL_PREFIX_KEY } from "../../src/service/vol-prefix.ts";
+import { syntheticVolPrefix } from "../helpers/synthetic.ts";
 
 const feeds = realFeeds();
 const NOW = new Date("2025-12-31T21:05:00Z"); // 16:05 ET on the last fixture session
@@ -14,7 +16,7 @@ const ENV = { ALPACA_API_KEY_ID: "test-key", ALPACA_API_SECRET_KEY: "test-secret
 function mkIo(over: Partial<Io> = {}) {
   const out: string[] = [];
   const err: string[] = [];
-  const store = memoryStore();
+  const store = seededStore();
   const io: Io = { out: (s) => out.push(s), err: (s) => err.push(s), env: { ...ENV }, isTTY: false, fetchFn: mockFetch(feeds, {}, navhistXlsx), now: () => NOW, store, ...over };
   return { io, out, err, store };
 }
@@ -142,7 +144,7 @@ describe("reading stored panels", () => {
 describe("--remote (a deployed instance)", () => {
   // the remote is the shared router over an in-memory store: exactly what a Worker or container serves
   const server = async () => {
-    const store = memoryStore();
+    const store = seededStore();
     await run(["compute"], mkIo({ store }).io);
     const calls: { url: string; auth: string | null }[] = [];
     const fetchFn = (async (u: string, init?: RequestInit) => {
@@ -191,5 +193,81 @@ describe("formatPanel", () => {
     expect(text).toMatch(/drawdown\s+-\s+10.0% below 252d high/);
     expect(text).toMatch(/- credit unavailable: x/);
     expect(text).not.toMatch(/composite|overall|verdict:/i);
+  });
+});
+
+describe("vol-prefix", () => {
+  let dir: string;
+  beforeEach(() => void (dir = fs.mkdtempSync(path.join(os.tmpdir(), "rg-vp-"))));
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const write = (name: string, v: unknown) => {
+    const f = path.join(dir, name);
+    fs.writeFileSync(f, typeof v === "string" ? v : JSON.stringify(v));
+    return f;
+  };
+
+  it("set writes a valid file into the data store; show reports presence without the data", async () => {
+    const f = write("p.json", syntheticVolPrefix());
+    const store = memoryStore();
+    let t = mkIo({ store });
+    expect(await run(["vol-prefix", "show"], t.io)).toBe(0);
+    expect(JSON.parse(t.out.join(""))).toMatchObject({ present: false });
+    expect(await run(["vol-prefix", "set", f], t.io)).toBe(0);
+    expect(t.out.join("\n")).toMatch(/vol prefix stored in .*\(\d+ rows, 2005-06-01 to 2016-12-30\)/);
+    expect(((await store.get(VOL_PREFIX_KEY)) as any).dates.length).toBe(syntheticVolPrefix().dates.length);
+    t = mkIo({ store });
+    expect(await run(["vol-prefix", "show"], t.io)).toBe(0);
+    expect(t.out.join("")).not.toContain("close");
+    expect(JSON.parse(t.out.join(""))).toMatchObject({ present: true, first_date: "2005-06-01", last_date: "2016-12-30" });
+  });
+
+  it("set into a real data dir creates config-vol-prefix.json", async () => {
+    const f = write("p.json", syntheticVolPrefix());
+    const t = mkIo({ store: undefined });
+    expect(await run(["vol-prefix", "set", f, "--data-dir", path.join(dir, "data")], t.io)).toBe(0);
+    expect(fs.existsSync(path.join(dir, "data", "config-vol-prefix.json"))).toBe(true);
+  });
+
+  it("rejects a missing file, bad JSON, a bad shape and bad usage with exit 2 (nothing stored)", async () => {
+    const short = write("short.json", { dates: ["2005-06-01"], close: [1] });
+    const junk = write("junk.json", "{nope");
+    for (const argv of [["vol-prefix", "set", path.join(dir, "nope.json")], ["vol-prefix", "set", junk], ["vol-prefix", "set", short], ["vol-prefix", "set"], ["vol-prefix"], ["vol-prefix", "frob"]]) {
+      const store = memoryStore();
+      const t = mkIo({ store });
+      expect(await run(argv, t.io), argv.join(" ")).toBe(2);
+      expect(await store.get(VOL_PREFIX_KEY)).toBeNull();
+    }
+  });
+
+  it("set --remote PUTs the file with the bearer token; a wrong token is exit 1", async () => {
+    const f = write("p.json", syntheticVolPrefix());
+    const store = memoryStore();
+    const calls: { url: string; method?: string; auth: string | null }[] = [];
+    const fetchFn = (async (u: string, init?: RequestInit) => {
+      calls.push({ url: String(u), method: init?.method, auth: new Headers(init?.headers).get("authorization") });
+      return handle(new Request(String(u), init), { store, config: TEST_CONFIG });
+    }) as unknown as typeof fetch;
+    let t = mkIo({ fetchFn });
+    expect(await run(["vol-prefix", "set", f, "--remote", "https://rg.example/", "--token", "test-token"], t.io)).toBe(0);
+    expect(calls[0]).toEqual({ url: "https://rg.example/v1/config/vol-prefix", method: "PUT", auth: "Bearer test-token" });
+    expect(((await store.get(VOL_PREFIX_KEY)) as any).dates.length).toBeGreaterThan(2000);
+    t = mkIo({ fetchFn });
+    expect(await run(["vol-prefix", "set", f, "--remote", "https://rg.example", "--token", "bad"], t.io)).toBe(1);
+    expect(t.err.join()).toMatch(/HTTP 401/);
+    t = mkIo({ fetchFn });
+    expect(await run(["vol-prefix", "show", "--remote", "https://rg.example", "--token", "test-token"], t.io)).toBe(0);
+    expect(JSON.parse(t.out.join(""))).toMatchObject({ present: true });
+  });
+
+  it("compute reads the stored prefix: volatility present after set, null with a note before", async () => {
+    const f = write("p.json", syntheticVolPrefix());
+    const store = memoryStore();
+    let t = mkIo({ store });
+    expect(await run(["compute", "--no-store"], t.io)).toBe(0);
+    expect(JSON.parse(t.out.join("")).indicators.volatility).toBeNull();
+    await run(["vol-prefix", "set", f], mkIo({ store }).io);
+    t = mkIo({ store });
+    expect(await run(["compute", "--no-store"], t.io)).toBe(0);
+    expect(JSON.parse(t.out.join("")).indicators.volatility).not.toBeNull();
   });
 });

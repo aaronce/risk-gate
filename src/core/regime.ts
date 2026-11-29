@@ -1,6 +1,6 @@
 // Pure TypeScript port of the two trend gates (E3, X100a-M10) and the SPY momentum state (M_mkt).
 // Ported unchanged from the reference implementation's TypeScript gate, which is parity-pinned bit-for-bit against the Python backtest
-// (backtest/src/backtest/regime.py and momentum.py) by test/fixtures/market-regime-golden.json.
+// (backtest/src/backtest/regime.py and momentum.py) by the private market-regime-golden.json fixture.
 //
 //   E3        entry_mode "ema", release_mode "ema_extra", normal_mode "sma", reentry_rule "lower_low"
 //   X100a-M10 entry_mode "px_ema_pure" (EMA100), release_mode "px_ema" (EMA10), normal_mode "px_ema", "lower_low"

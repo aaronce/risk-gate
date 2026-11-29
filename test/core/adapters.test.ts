@@ -4,7 +4,7 @@ import { fetchOk } from "../../src/adapters/http.ts";
 import { fetchSpyNavhist, parseNavhistXlsx, toIsoDate } from "../../src/adapters/ssga.ts";
 import { fetchTreasury30y, parseTreasuryCsv, treasuryUrl } from "../../src/adapters/treasury.ts";
 import { listZip, parseSharedStrings, parseSheetRows } from "../../src/adapters/xlsx.ts";
-import { extrasFx, navhistRows, navhistXlsx, realFeeds } from "../helpers/feeds.ts";
+import { navhistRows, navhistXlsx, realFeeds } from "../helpers/feeds.ts";
 import { buildNavhistXlsx } from "../helpers/xlsx.ts";
 import { mockFetch } from "../helpers/mock-fetch.ts";
 
@@ -109,7 +109,7 @@ describe("State Street navhist xlsx (small in-Worker parser; synthetic workbook 
     const n = await parseNavhistXlsx(navhistXlsx, 1500);
     expect(n.date.length).toBe(1500);
     expect([...n.date].sort()).toEqual(n.date);
-    expect(n.date.at(-1)).toBe(extrasFx.navhist.date.at(-1));
+    expect(n.date.at(-1)).toBe(navhistRows.at(-1)!.date);
     const last = navhistRows.slice(-1500);
     expect(n.date).toEqual(last.map((r: any) => r.date));
     expect(n.nav).toEqual(last.map((r: any) => r.nav));
@@ -130,7 +130,7 @@ describe("State Street navhist xlsx (small in-Worker parser; synthetic workbook 
   it("reads only a prefix of the sheet for a small request (the stream is cancelled early)", async () => {
     const n = await parseNavhistXlsx(navhistXlsx, 30);
     expect(n.date.length).toBe(30);
-    expect(n.date.at(-1)).toBe(extrasFx.navhist.date.at(-1));
+    expect(n.date.at(-1)).toBe(navhistRows.at(-1)!.date);
   });
 
   it("reads Excel serial-number dates and does not depend on the row order in the file", async () => {

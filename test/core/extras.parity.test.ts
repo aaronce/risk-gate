@@ -1,12 +1,13 @@
-import * as fs from "node:fs";
+import { readFileSync } from "node:fs";
 import * as path from "node:path";
+import { describePrivate, loadPrivate } from "../helpers/private.ts";
 import { ffillOnto, type GateState } from "../../src/core/context.ts";
 import { computeIndicators, SECTOR_ETFS, type RegimeInput } from "../../src/core/regime.ts";
 import { drawdown, gateB, gateD1, gateF, maskGap, netCreationFlow, rollingZ, yieldShockZ } from "../../src/core/extras.ts";
 
 // Goldens from the reference backtest's scripts/export_riskgate_panel_fixture.py (Python candidates.py / riskgate_inputs.py).
-const read = (f: string) => JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures", f), "utf8"));
-const fx = read("panel-extras-golden.json");
+// Private fixtures (risk-gate-fixtures repository); without them the describePrivate blocks are skipped. panel-breadth-golden.json stays public.
+const fx: any = loadPrivate("panel-extras-golden.json") ?? { dates: [], spy: [], golden: {} };
 const dates: string[] = fx.dates;
 const g = fx.golden;
 const NAMES: GateState[] = ["NORMAL", "CORRECTION", "RECOVERING"];
@@ -41,7 +42,7 @@ function compareGate(label: string, got: ReturnType<typeof gateB>, want: { state
 
 const results: string[] = [];
 
-describe("parity: B (VIX / VIX3M), D1 (30y yield shock), F (SPY flow), drawdown", () => {
+describePrivate("parity: B (VIX / VIX3M), D1 (30y yield shock), F (SPY flow), drawdown", () => {
   it("fixture is what we think it is", () => {
     expect(dates[0] >= "2015-01-01").toBe(true);
     expect(dates[dates.length - 1] >= "2025-12-01").toBe(true);
@@ -116,9 +117,9 @@ describe("parity: B (VIX / VIX3M), D1 (30y yield shock), F (SPY flow), drawdown"
   });
 });
 
-describe("parity: breadth counts on the regime fixture's calendar", () => {
-  const regime = read("market-regime-golden.json");
-  const bf = read("panel-breadth-golden.json");
+describePrivate("parity: breadth counts on the regime fixture's calendar", () => {
+  const regime = loadPrivate("market-regime-golden.json")!;
+  const bf = JSON.parse(readFileSync(path.join(import.meta.dirname, "../fixtures/panel-breadth-golden.json"), "utf8"));
   const input: RegimeInput = { dates: regime.dates, spy: regime.spy.close, sectors: regime.sectors };
 
   it("above-SMA50, above-SMA20 counts, denominator and drawdown match every day", () => {
@@ -137,7 +138,7 @@ describe("parity: breadth counts on the regime fixture's calendar", () => {
   });
 });
 
-describe("warm-up: D1 and F started cold on a short window reproduce the full-history latest-day state", () => {
+describePrivate("warm-up: D1 and F started cold on a short window reproduce the full-history latest-day state", () => {
   // The Worker holds only ~3 years of Treasury rows (TREASURY_YEARS) and ~1,500 navhist rows; these gates have no 20-year history. Sample every
   // 5th end date from 2018 and replay D1 / F from W sessions earlier (the z-scores need 272 rows, so W = 2 years leaves ~230 rows of state memory).
   const o = fx.dgs30;

@@ -4,13 +4,14 @@ import { buildPanel, type Panel, type SeriesBundle } from "../../src/core/panel.
 import { SCHEMA } from "../../src/core/schema.ts";
 import { EVIDENCE } from "../../src/core/evidence.ts";
 import { LAST_DATE, contextFx, extrasFx, realBundle, realBundleAsOf, regimeFx } from "../helpers/feeds.ts";
+import { describePrivate } from "../helpers/private.ts";
 
 const NOW = "2025-12-31T21:05:00.000Z";
 const bundle = (over: Partial<SeriesBundle> = {}): SeriesBundle => ({ ...realBundle(), ...over });
 const build = (b: SeriesBundle): Panel => buildPanel(b, { computedAt: NOW });
 const idx = (d: string[], date: string) => d.indexOf(date);
 
-describe("panel on real data (golden fixtures as feeds)", () => {
+describePrivate("panel on real data (golden fixtures as feeds)", () => {
   const panel = build(bundle());
   const I = panel.indicators;
 
@@ -102,7 +103,7 @@ describe("panel on real data (golden fixtures as feeds)", () => {
   });
 });
 
-describe("panel in a drawdown (2022-06-16, a bear-market low)", () => {
+describePrivate("panel in a drawdown (2022-06-16, a bear-market low)", () => {
   const panel = build(realBundleAsOf("2022-06-16"));
 
   it("shows risk-off states on their own, with no composite, matching the full-history goldens", () => {
@@ -127,6 +128,34 @@ describe("panel in a drawdown (2022-06-16, a bear-market low)", () => {
     const text = JSON.stringify({ ...panel, computed_at: "2022-06-16T20:05:00.000Z" }, null, 2) + "\n";
     if (process.env.UPDATE_EXAMPLE) fs.writeFileSync(file, text);
     expect(fs.readFileSync(file, "utf8")).toBe(text);
+  });
+});
+
+describe("the SPY history prefix is an optional input", () => {
+  const notesOf = (p: Panel) => p.notes.join("\n");
+  it("without it volatility is null with a note and every other indicator is computed exactly as before", () => {
+    const withPrefix = build(realBundle());
+    const without = build({ ...realBundle(), volPrefix: null });
+    expect(withPrefix.indicators.volatility).not.toBeNull();
+    expect(without.indicators.volatility).toBeNull();
+    expect(notesOf(without)).toMatch(/volatility unavailable: volatility multipliers need the SPY history prefix; see README: Volatility prefix/);
+    // gate B counts days_in_state from the start of the calendar, so it can read shorter without the 2005-2016 history; nothing else moves
+    const strip = (p: Panel) => JSON.parse(JSON.stringify({ ...p.indicators, volatility: null, vix_term: { ...p.indicators.vix_term, value: { ...p.indicators.vix_term!.value, days_in_state: null } } }));
+    expect(strip(without)).toEqual(strip(withPrefix));
+  });
+
+  describePrivate("on the real series", () => {
+    it("the other indicators are identical without the prefix (only volatility is withheld)", () => {
+      const withPrefix = build(realBundle());
+      const without = build({ ...realBundle(), volPrefix: null });
+      for (const k of Object.keys(withPrefix.indicators) as (keyof Panel["indicators"])[]) {
+        if (k !== "volatility") expect(without.indicators[k], k).toEqual(withPrefix.indicators[k]);
+      }
+    });
+  });
+
+  it("with it there is no such note", () => {
+    expect(notesOf(build(realBundle()))).not.toMatch(/history prefix/);
   });
 });
 

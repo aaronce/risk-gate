@@ -74,7 +74,7 @@
       "evidence": "Confirms as a lot-size scaler (shallower drawdown, small timing gain) but trails E3 by 1.1-1.5 pp/yr; not adopted as a gate",
       "source": [
         "Alpaca SPY daily bars (adjustment=all)",
-        "pinned SPY 2005-2016 prefix (expanding-median target)"
+        "SPY 2005-2016 history prefix (expanding-median target)"
       ],
       "as_of": "2025-12-31"
     },

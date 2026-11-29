@@ -4,11 +4,14 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import type { ServiceContext } from "../service/daily.ts";
 import { handle } from "../service/router.ts";
+import { readVolPrefix, summarizeVolPrefix, VOL_PREFIX_MAX_BYTES } from "../service/vol-prefix.ts";
 import { loadSettings, missingSettings } from "./config.ts";
 import { FsStore } from "./fs-store.ts";
 import { createScheduler, type Scheduler } from "./scheduler.ts";
 
-const MAX_BODY_BYTES = 64 * 1024;
+
+/** Only PUT /v1/config/vol-prefix reads a body; anything larger than its limit is refused with 413 before the router sees it. */
+const MAX_BODY_BYTES = VOL_PREFIX_MAX_BYTES;
 
 /** A node:http request listener around the shared router. */
 export function createListener(ctx: ServiceContext, log: (line: string) => void = () => undefined): http.RequestListener {
@@ -17,10 +20,24 @@ export function createListener(ctx: ServiceContext, log: (line: string) => void 
       const host = req.headers.host ?? "localhost";
       const headers = new Headers();
       for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(", ") : v);
-      // no endpoint reads a body: drain (bounded) and ignore it
+      // read the body (bounded); only PUT /v1/config/vol-prefix uses it, every other endpoint ignores it
+      const chunks: Buffer[] = [];
       let size = 0;
-      for await (const chunk of req) if ((size += (chunk as Buffer).length) > MAX_BODY_BYTES) break;
-      const webReq = new Request(new URL(req.url ?? "/", `http://${host}`), { method: req.method, headers });
+      let tooBig = false;
+      for await (const chunk of req) {
+        if ((size += (chunk as Buffer).length) > MAX_BODY_BYTES) {
+          tooBig = true;
+          break;
+        }
+        chunks.push(chunk as Buffer);
+      }
+      if (tooBig) {
+        res.writeHead(413, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", connection: "close" });
+        res.end(JSON.stringify({ error: `body exceeds ${MAX_BODY_BYTES} bytes` }));
+        return;
+      }
+      const hasBody = req.method !== "GET" && req.method !== "HEAD";
+      const webReq = new Request(new URL(req.url ?? "/", `http://${host}`), { method: req.method, headers, ...(hasBody ? { body: Buffer.concat(chunks) } : {}) });
       const out = await handle(webReq, ctx);
       const body = Buffer.from(await out.arrayBuffer());
       const h: Record<string, string> = {};
@@ -76,6 +93,14 @@ export async function startServer(o: StartOptions): Promise<RunningServer> {
   };
 }
 
+/** One startup line: whether the volatility prefix is present (the indicator is null without it). */
+export async function volPrefixStatusLine(ctx: ServiceContext): Promise<string> {
+  const p = summarizeVolPrefix(await readVolPrefix(ctx.store));
+  return p.present
+    ? `vol prefix: present (${p.rows} rows, ${p.first_date} to ${p.last_date})`
+    : "vol prefix: ABSENT, the volatility indicator will be null until it is uploaded (risk-gate vol-prefix set <file>, or PUT /v1/config/vol-prefix; see README: Volatility prefix)";
+}
+
 /** `risk-gate serve`: settings from the environment, SIGTERM / SIGINT shutdown. Resolves to a process exit code once stopped. */
 export async function serveFromEnv(env: Record<string, string | undefined> = process.env, log: (line: string) => void = (l) => console.log(l)): Promise<number> {
   const s = loadSettings(env);
@@ -96,6 +121,7 @@ export async function serveFromEnv(env: Record<string, string | undefined> = pro
   const running = await startServer({ ctx, port: s.port, log, scheduler: !schedulerOff });
   if (schedulerOff) log("scheduler disabled (RISK_GATE_SCHEDULER=off): serving stored panels only");
   log(`risk-gate listening on 0.0.0.0:${running.port}, data dir ${s.dataDir}`);
+  log(await volPrefixStatusLine(ctx));
   return new Promise<number>((resolve) => {
     let closing = false;
     const stop = (sig: string) => {

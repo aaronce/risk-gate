@@ -13,11 +13,12 @@ having the right to use them. **The MIT license of this repository covers the co
 
 ## What is in this repository
 
-- `test/fixtures/*.json` and `src/data/vol-prefix.json` contain **only derived numeric series** that the tests and the volatility multiplier
-  need (rounded closes, ratios, state-machine outputs and the like), produced by an exporter from the reference backtest. They are not a
-  data product and are not intended for any use other than running this project's tests and computing the panel.
-- `test/fixtures/` holds no vendor file. The State Street workbook the parser reads is rebuilt synthetically by `test/helpers/xlsx.ts`.
-- `docs/example-panel*.json` are outputs of the code on those derived series.
+- `test/fixtures/panel-breadth-golden.json` contains only derived counts (how many sector ETFs close above their moving averages, and the
+  denominator), produced by an exporter from the reference backtest. It carries no price series.
+- `docs/example-panel*.json` are two example outputs of the code (indicator states, ratios and notes).
+- The State Street workbook the parser reads is **not** included: `test/helpers/xlsx.ts` builds a synthetic one.
+- The raw series that the parity tests and the volatility multiplier use (derived closes and ratios) are **not** stored here. They live in a
+  separate private repository for maintainers, and the SPY history prefix is provided by each operator to their own deployment at run time.
 
 If you are a data owner and want something removed, please open an issue or use private vulnerability reporting (see `SECURITY.md`).
 

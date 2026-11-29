@@ -1,13 +1,13 @@
-import * as fs from "node:fs";
-import * as path from "node:path";
 import {
   baaZ, computeContext, creditGateC, creditGateCh, downsideVol21, expandingMedian, ffillOnto,
   gateMachine, hygIefRatio, parseFredCsv, rv21, splicePrefix, volMult, type GateState,
 } from "../../src/core/context.ts";
-import prefixJson from "../../src/data/vol-prefix.json";
+import { describePrivate, loadPrivate } from "../helpers/private.ts";
+import { syntheticVolPrefix } from "../helpers/synthetic.ts";
 
 // Golden fixture from the reference backtest's scripts/export_regime_fixture.py --context (backtest/src/backtest/candidates.py, full 2005-2025 history).
-const fx = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures/market-regime-context-golden.json"), "utf8"));
+// Private fixture (risk-gate-fixtures repository); without it the describePrivate blocks are skipped and these values are unused.
+const fx: any = loadPrivate("market-regime-context-golden.json") ?? { dates: [], spy: [], hyg: [], ief: [], golden: {} };
 const dates: string[] = fx.dates;
 const nan = (a: (number | null)[]) => a.map((v) => (v === null ? NaN : v));
 const spy = nan(fx.spy);
@@ -24,7 +24,7 @@ function close(got: number, want: number | null, label: string, t: number, tol =
   if (!(Math.abs(got - want) <= tol * Math.max(1, Math.abs(want)))) throw new Error(`${label}[${dates[t]}]: ${got} vs ${want}`);
 }
 
-describe("parity with candidates.py (context golden fixture)", () => {
+describePrivate("parity with candidates.py (context golden fixture)", () => {
   it("fixture is what we think it is", () => {
     expect(dates.length).toBe(spy.length);
     expect(dates[0]).toBe("2005-06-01");
@@ -101,8 +101,8 @@ describe("parity with candidates.py (context golden fixture)", () => {
   });
 });
 
-describe("live parity: pinned prefix + a later history window reproduces the full-history multiplier", () => {
-  const prefix = prefixJson as { dates: string[]; close: number[] };
+describePrivate("live parity: SPY prefix + a later history window reproduces the full-history multiplier", () => {
+  const prefix = loadPrivate<{ dates: string[]; close: number[] }>("vol-prefix.json")!;
   it("the prefix file is the 2005-2016 cache and starts where the fixture starts", () => {
     expect(prefix).not.toBeNull();
     expect(prefix.dates[0]).toBe("2005-06-01");
@@ -138,10 +138,23 @@ describe("live parity: pinned prefix + a later history window reproduces the ful
     expect(maxDiff).toBeGreaterThan(0.01);
   });
 
-  it("splicePrefix refuses to anchor without a common date", () => {
+});
+
+describe("splicePrefix (synthetic prefix)", () => {
+  const prefix = syntheticVolPrefix();
+  it("refuses to anchor without a common date", () => {
     const r = splicePrefix(prefix, { dates: ["2030-01-02", "2030-01-03"], close: [1, 2] });
     expect(r.spliced).toBe(false);
     expect(r.dates).toEqual(["2030-01-02", "2030-01-03"]);
+  });
+
+  it("rescales the prefix at the first common date so log returns across the join are exact", () => {
+    const i = prefix.dates.indexOf("2016-01-04");
+    const live = { dates: prefix.dates.slice(i), close: prefix.close.slice(i).map((v) => v * 1.5) };
+    const r = splicePrefix(prefix, live);
+    expect(r.spliced).toBe(true);
+    expect(r.dates).toEqual(prefix.dates);
+    for (let k = 1; k < r.close.length; k++) expect(Math.log(r.close[k] / r.close[k - 1])).toBeCloseTo(Math.log(prefix.close[k] / prefix.close[k - 1]), 10);
   });
 });
 

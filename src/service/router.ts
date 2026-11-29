@@ -2,11 +2,13 @@
 // and fetch come in through the ServiceContext, so nothing here knows which runtime it runs on.
 //
 //   GET /health (open) | GET /v1/latest | GET /v1/panel/:date | GET /v1/schema | POST /v1/recompute?date=  (Bearer token)
+//   PUT /v1/config/vol-prefix (upload the SPY history prefix) | GET /v1/config/vol-prefix (presence and span only, never the data)
 import { SCHEMA } from "../core/schema.ts";
 import { isAuthorized } from "./auth.ts";
 import { isIsoDate } from "./clock.ts";
 import { runDaily, type ServiceContext } from "./daily.ts";
 import { panelKey, readHealth } from "./store.ts";
+import { readVolPrefix, summarizeVolPrefix, validateVolPrefix, VOL_PREFIX_MAX_BYTES, writeVolPrefix, type VolPrefixDoc } from "./vol-prefix.ts";
 
 const BASE_HEADERS = { "content-type": "application/json; charset=utf-8", "x-content-type-options": "nosniff" };
 
@@ -42,6 +44,27 @@ export async function handle(req: Request, ctx: ServiceContext): Promise<Respons
       return json(await store.get(panelKey(r.panelDate!)), 200, "no-store");
     }
     return json({ outcome: r.outcome, reason: r.reason, date: r.date }, r.outcome === "error" ? 502 : 422);
+  }
+
+  if (path === "/v1/config/vol-prefix") {
+    if (req.method === "PUT") {
+      const declared = Number(req.headers.get("content-length") ?? 0);
+      if (declared > VOL_PREFIX_MAX_BYTES) return err(413, `body exceeds ${VOL_PREFIX_MAX_BYTES} bytes`);
+      const raw = new Uint8Array(await req.arrayBuffer());
+      if (raw.byteLength > VOL_PREFIX_MAX_BYTES) return err(413, `body exceeds ${VOL_PREFIX_MAX_BYTES} bytes`);
+      let doc: unknown;
+      try {
+        doc = JSON.parse(new TextDecoder().decode(raw));
+      } catch {
+        return err(400, "body is not valid JSON");
+      }
+      const bad = validateVolPrefix(doc);
+      if (bad) return err(400, bad);
+      await writeVolPrefix(store, doc as VolPrefixDoc, (ctx.now ?? (() => new Date()))().toISOString());
+      return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") return err(405, "method not allowed", { allow: "GET, HEAD, PUT" });
+    return json(summarizeVolPrefix(await readVolPrefix(store)), 200, "no-store");
   }
 
   if (req.method !== "GET" && req.method !== "HEAD") return err(405, "method not allowed", { allow: "GET, HEAD" });

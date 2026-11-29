@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import worker, { handle } from "../../src/worker/index.ts";
 import { SCHEMA } from "../../src/core/schema.ts";
 import { mockFetch } from "../helpers/mock-fetch.ts";
-import { syntheticFeeds } from "../helpers/synthetic.ts";
+import { syntheticFeeds, syntheticVolPrefix } from "../helpers/synthetic.ts";
 
 // Runs inside workerd (Miniflare): real KV binding, real Request / Response, real crypto. All outbound fetches are stubbed: nothing here
 // reaches the network (and certainly not Alpaca).
@@ -176,5 +176,25 @@ describe("scheduled handler", () => {
     const h = (await (await call("/health", {}, null)).json()) as any;
     expect(h.last_error.reason).toMatch(/SPY bars/);
     expect(h.last_computed_date).toBeNull();
+  });
+});
+
+describe("/v1/config/vol-prefix (KV)", () => {
+  it("PUT stores it under config:vol-prefix, GET reports the span only, a bad body is 400", async () => {
+    const p = syntheticVolPrefix();
+    expect((await call("/v1/config/vol-prefix", { method: "PUT", body: JSON.stringify(p) }, null)).status).toBe(401);
+    expect((await call("/v1/config/vol-prefix", { method: "PUT", body: "{}" })).status).toBe(400);
+    const r = await call("/v1/config/vol-prefix", { method: "PUT", body: JSON.stringify(p) });
+    expect(r.status).toBe(204);
+    expect(JSON.parse((await env.RISK_GATE_KV.get("config:vol-prefix"))!).dates.length).toBe(p.dates.length);
+    expect(await (await call("/v1/config/vol-prefix")).json()).toEqual({ present: true, first_date: p.dates[0], last_date: p.dates.at(-1), rows: p.dates.length });
+  });
+
+  it("a recompute without the prefix has volatility null; after the upload it has volatility", async () => {
+    let r = await call("/v1/recompute?date=2026-11-20", { method: "POST" });
+    expect(((await r.json()) as any).indicators.volatility).toBeNull();
+    await env.RISK_GATE_KV.put("config:vol-prefix", JSON.stringify(syntheticVolPrefix()));
+    r = await call("/v1/recompute?date=2026-11-20", { method: "POST" });
+    expect(((await r.json()) as any).indicators.volatility).not.toBeNull();
   });
 });

@@ -5,3 +5,13 @@ dist/
 *.log
 data/
 .env
+
+# Private golden fixtures and the SPY history prefix (third-party-derived data): live in the private risk-gate-fixtures repository and are
+# linked in with `npm run fixtures:link`. Never commit them.
+test/fixtures/private/
+/src/data/vol-prefix.json
+/data/vol-prefix.json
+/test/fixtures/market-regime-golden.json
+/test/fixtures/market-regime-context-golden.json
+/test/fixtures/panel-extras-golden.json
+/.risk-gate-fixtures/

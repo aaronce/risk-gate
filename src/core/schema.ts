@@ -72,16 +72,17 @@ export const INDICATORS: Record<string, IndicatorSchema> = {
     source: ["Alpaca SPY daily bars (adjustment=all)"],
   },
   volatility: {
-    description: "SPY realised volatility and the A1 / A2 volatility lot multipliers. Raw numbers, no state.",
+    description:
+      "SPY realised volatility and the A1 / A2 volatility lot multipliers. Raw numbers, no state. Null (with a note) until the SPY history prefix has been uploaded to the deployment (README: Volatility prefix).",
     state: null,
     value: {
       rv21: "sqrt(252) x stdev of the last 21 daily log returns", downside_vol21: "sqrt(252 x mean(min(r, 0)^2)) over 21 returns",
       target_rv21: "expanding median of rv21 (>= 252 observations; null before that)", target_downside_vol21: "expanding median of downside_vol21",
       a1_mult: "min(1, target_rv21 / rv21); 1.0 while the target is undefined", a2_mult: "min(1, target_downside_vol21 / downside_vol21); 1.0 while undefined",
-      history_bars: "SPY closes behind the expanding median (pinned 2005-2016 prefix plus live bars)",
+      history_bars: "SPY closes behind the expanding median (operator-provided 2005-2016 prefix plus live bars)",
     },
     evidence: EVIDENCE.volatility,
-    source: ["Alpaca SPY daily bars (adjustment=all)", "pinned SPY 2005-2016 prefix (expanding-median target)"],
+    source: ["Alpaca SPY daily bars (adjustment=all)", "SPY 2005-2016 history prefix (expanding-median target)"],
   },
   breadth: {
     description: "Sector breadth: how many of the 11 sector SPDR ETFs close above their SMA50 / SMA20. Raw counts, no state.",
@@ -151,7 +152,8 @@ export const SCHEMA = {
   schema_version: SCHEMA_VERSION,
   description:
     "Daily market risk-on / risk-off indicator panel. Every indicator is reported separately; there is deliberately no combined verdict. " +
-    "A missing input gives null for that indicator and a line in `notes`; nothing is defaulted to risk-on.",
+    "A missing input gives null for that indicator and a line in `notes`; nothing is defaulted to risk-on. " +
+    "`volatility` also needs the SPY history prefix, an operator-provided input (PUT /v1/config/vol-prefix); without it that indicator is null.",
   top_level: {
     schema_version: "integer; bumped on a breaking change", as_of: "SPY's latest bar date (YYYY-MM-DD): the session the panel describes",
     computed_at: "ISO timestamp of the computation", indicators: "object keyed by indicator name; each is an indicator object or null", notes: "one line per degraded or unavailable input",

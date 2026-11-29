@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
 
+# Read-only repository token, nothing else. No deploy credentials, no write access.
 permissions:
   contents: read
 
@@ -11,13 +12,32 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # Optional read-only token for the private risk-gate-fixtures repository (golden parity fixtures derived from third-party data, which
+      # may not live in this public repository). Forks and pull requests from forks never receive repository secrets, so for them this is
+      # empty: the fixtures step is skipped and the parity tests report as skipped while everything else runs on synthetic data.
+      FIXTURES_READ_TOKEN: ${{ secrets.FIXTURES_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the private parity fixtures (only when the secret is set)
+        if: ${{ env.FIXTURES_READ_TOKEN != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: aaronce/risk-gate-fixtures
+          token: ${{ secrets.FIXTURES_READ_TOKEN }}
+          # actions/checkout cannot write outside the workspace, so this is inside it (gitignored) rather than ../risk-gate-fixtures
+          path: .risk-gate-fixtures
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Link the private fixtures into test/fixtures/private/
+        if: ${{ env.FIXTURES_READ_TOKEN != '' }}
+        env:
+          RISK_GATE_FIXTURES_DIR: .risk-gate-fixtures
+        run: npm run fixtures:link
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:node

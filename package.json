@@ -42,6 +42,7 @@
     "test:core": "vitest run --project core",
     "test:worker": "vitest run --project worker",
     "typecheck": "tsc --noEmit",
+    "fixtures:link": "node scripts/link-fixtures.mjs",
     "build": "npm run typecheck && npm run test",
     "build:node": "node scripts/build-node.mjs",
     "start": "npm run build:node && node dist/node/cli.mjs serve",

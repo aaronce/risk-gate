@@ -17,6 +17,13 @@ describe("FsStore", () => {
     expect(fs.readdirSync(path.join(dir, "nested", "data"))).toEqual(["panel-latest.json"]);
   });
 
+  it("stores the vol prefix key as its own file", async () => {
+    const s = new FsStore(dir);
+    await s.put("config:vol-prefix", { dates: ["2005-06-01"], close: [1] });
+    expect(fs.readdirSync(dir)).toEqual(["config-vol-prefix.json"]);
+    expect(await s.get("config:vol-prefix")).toEqual({ dates: ["2005-06-01"], close: [1] });
+  });
+
   it("writes atomically: no temp files remain, concurrent writers never leave a partial file", async () => {
     const s = new FsStore(dir);
     const big = (i: number) => ({ i, pad: "x".repeat(200_000) });

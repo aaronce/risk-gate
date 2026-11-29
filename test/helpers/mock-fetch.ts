@@ -101,8 +101,8 @@ export const TEST_ENV = { ALPACA_API_KEY_ID: "test-key", ALPACA_API_SECRET_KEY: 
 export const TEST_CONFIG = { token: "test-token", alpacaKeyId: "test-key", alpacaSecret: "test-secret" };
 
 /** An in-memory Store (JSON round trip, like every real backend) for Node tests. */
-export function memoryStore(): Store & { dump(): Map<string, string> } {
-  const m = new Map<string, string>();
+export function memoryStore(initial: Record<string, unknown> = {}): Store & { dump(): Map<string, string> } {
+  const m = new Map<string, string>(Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)]));
   return {
     async get<T>(key: string) {
       const v = m.get(key);

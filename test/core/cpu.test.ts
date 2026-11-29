@@ -1,6 +1,6 @@
 import { buildPanel } from "../../src/core/panel.ts";
 import { computePanel } from "../../src/service/compute.ts";
-import { navhistXlsx, realBundle, realFeeds } from "../helpers/feeds.ts";
+import { navhistXlsx, realBundle, realFeeds, seededStore } from "../helpers/feeds.ts";
 import { TEST_CONFIG, mockFetch } from "../helpers/mock-fetch.ts";
 
 // CPU time of the scheduled compute path on realistic data sizes (see README, "Workers plan"). Node's process.cpuUsage() counts every
@@ -14,6 +14,7 @@ describe("CPU time of the compute path", () => {
     const feeds = realFeeds();
     const fetchFn = mockFetch(feeds, {}, navhistXlsx);
     const now = new Date("2025-12-31T21:05:00Z");
+    const store = seededStore();
 
     // sizes behind the numbers
     const sizes = {
@@ -22,12 +23,12 @@ describe("CPU time of the compute path", () => {
     };
 
     let t0 = process.cpuUsage();
-    const first = await computePanel(env, { fetchFn, now });
+    const first = await computePanel(env, { fetchFn, now, store });
     const coldAll = cpuMs(process.cpuUsage(t0));
     const warmAll: number[] = [];
     for (let i = 0; i < 5; i++) {
       t0 = process.cpuUsage();
-      await computePanel(env, { fetchFn, now });
+      await computePanel(env, { fetchFn, now, store });
       warmAll.push(cpuMs(process.cpuUsage(t0)));
     }
 

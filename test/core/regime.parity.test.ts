@@ -1,12 +1,12 @@
-import * as fs from "node:fs";
-import * as path from "node:path";
+import { describePrivate, loadPrivate } from "../helpers/private.ts";
 import {
   C, E3_PARAMS, SECTOR_ETFS, WARMUP_BARS, alignBars, computeRegimeSeries, ema, latestRegime, marketMomentum,
   runGate, computeIndicators, wilderRsi, REGIME_SYMBOLS, type RegimeInput, type Bar,
 } from "../../src/core/regime.ts";
 
 // Golden fixture from the reference backtest's scripts/export_regime_fixture.py (Python backtest/src/backtest/regime.py + momentum.py).
-const fx = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "../fixtures/market-regime-golden.json"), "utf8"));
+// The fixture lives in the private risk-gate-fixtures repository; without it the describePrivate blocks are skipped and these values are unused.
+const fx: any = loadPrivate("market-regime-golden.json") ?? { dates: [], spy: { close: [] }, sectors: {}, golden: {}, meta: {} };
 const dates: string[] = fx.dates;
 const input: RegimeInput = { dates, spy: fx.spy.close, sectors: fx.sectors };
 const g = fx.golden;
@@ -21,7 +21,7 @@ function expectClose(got: number, want: number | null, label: string, t: number)
   if (!(Math.abs(got - want) <= NUMERIC_TOL * Math.max(1, Math.abs(want)))) throw new Error(`${label}[${dates[t]}]: ${got} vs ${want}`);
 }
 
-describe("parity with the Python backtest (golden fixture)", () => {
+describePrivate("parity with the Python backtest (golden fixture)", () => {
   const { ind, e3, x100 } = computeRegimeSeries(input);
 
   it("fixture is what we think it is", () => {
@@ -104,7 +104,7 @@ describe("parity with the Python backtest (golden fixture)", () => {
   });
 });
 
-describe("warm-up: a cold replay over the last N bars reproduces the full-history latest-day state", () => {
+describePrivate("warm-up: a cold replay over the last N bars reproduces the full-history latest-day state", () => {
   const full = computeRegimeSeries(input);
 
   it(`WARMUP_BARS (${WARMUP_BARS}) is enough on every 5th end date of the fixture that has that much history`, () => {
@@ -201,7 +201,7 @@ describe("two-close persistence and lower_low on synthetic series", () => {
   });
 });
 
-describe("alignBars", () => {
+describePrivate("alignBars", () => {
   const mk = (d: string, c: number): Bar => ({ t: `${d}T05:00:00Z`, c });
   const days = dates.slice(-WARMUP_BARS - 5);
   const bars: Record<string, Bar[]> = {};

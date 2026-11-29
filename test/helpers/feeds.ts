@@ -1,23 +1,35 @@
-// Node-only test helpers: realistic feeds built from the golden fixtures (real SPY / sector / HYG / IEF / FRED / Treasury / State Street data,
-// 2005-2025), as a SeriesBundle (for the pure core) and as a mocked `fetch` (for the adapters and the daily run).
-import * as fs from "node:fs";
-import * as path from "node:path";
+// Node-only test helpers: feeds built from the private golden fixtures (real SPY / sector / HYG / IEF / FRED / Treasury / State Street data,
+// 2005-2025) when they are linked in (`npm run fixtures:link`), and from deterministic synthetic feeds when they are not. Either way the result
+// is a SeriesBundle (for the pure core) and a mocked `fetch` (for the adapters and the daily run). Assertions that depend on real values live
+// only in describePrivate blocks.
 import { addDays } from "../../src/service/clock.ts";
 import type { DailySeries, SeriesBundle } from "../../src/core/panel.ts";
 import { SECTOR_ETFS } from "../../src/core/regime.ts";
+import { VOL_PREFIX_KEY } from "../../src/service/vol-prefix.ts";
 import { buildNavhistXlsx } from "./xlsx.ts";
-import volPrefix from "../../src/data/vol-prefix.json";
+import { HAVE_PRIVATE, loadPrivate } from "./private.ts";
+import { memoryStore } from "./mock-fetch.ts";
+import { syntheticFeeds, syntheticVolPrefix } from "./synthetic.ts";
 
-const FX = path.join(import.meta.dirname, "../fixtures");
-const read = (f: string) => JSON.parse(fs.readFileSync(path.join(FX, f), "utf8"));
-export const regimeFx = read("market-regime-golden.json");
-export const contextFx = read("market-regime-context-golden.json");
-export const extrasFx = read("panel-extras-golden.json");
-/** A synthetic State Street style workbook built from the last 1,600 rows of the golden navhist series (no vendor file is stored). */
+/** Present only with the private fixtures linked; the tests that read these are inside describePrivate. */
+export const regimeFx: any = loadPrivate("market-regime-golden.json");
+export const contextFx: any = loadPrivate("market-regime-context-golden.json");
+export const extrasFx: any = loadPrivate("panel-extras-golden.json");
+/** The SPY 2005-2016 prefix the volatility indicator needs: the real one when linked, a synthetic one otherwise. */
+export const volPrefix: { meta?: Record<string, unknown>; dates: string[]; close: number[] } = loadPrivate("vol-prefix.json") ?? syntheticVolPrefix();
+/** An in-memory store that already holds the prefix, as after `risk-gate vol-prefix set` / PUT /v1/config/vol-prefix. */
+export const seededStore = () => memoryStore({ [VOL_PREFIX_KEY]: volPrefix });
+
+/** The newest session the feeds cover (the last session of the 2005-2025 fixtures; the synthetic feeds end on the same date). */
+export const LAST_DATE: string = contextFx ? contextFx.dates[contextFx.dates.length - 1] : "2025-12-31";
+const synthetic = HAVE_PRIVATE ? null : syntheticFeeds(LAST_DATE);
+
+/** A State Street style workbook built from the last rows of the navhist series (no vendor file is stored). */
 const NAV_ROWS = 1600;
-export const navhistRows = extrasFx.navhist.date.slice(-NAV_ROWS).map((date: string, i: number) => {
-  const k = extrasFx.navhist.date.length - NAV_ROWS + i;
-  return { date, nav: extrasFx.navhist.nav[k], shares: extrasFx.navhist.shares[k], tna: extrasFx.navhist.tna[k] };
+const navSrc = extrasFx ? extrasFx.navhist : synthetic!.navhist;
+export const navhistRows = navSrc.date.slice(-NAV_ROWS).map((date: string, i: number) => {
+  const k = navSrc.date.length - Math.min(NAV_ROWS, navSrc.date.length) + i;
+  return { date, nav: navSrc.nav[k], shares: navSrc.shares[k], tna: navSrc.tna[k] };
 });
 export const navhistXlsx = buildNavhistXlsx(navhistRows);
 
@@ -34,13 +46,12 @@ const pick = (dates: string[], vals: number[], from: string, to = "9999-12-31"):
   return { date, value };
 };
 
-export const LAST_DATE: string = contextFx.dates[contextFx.dates.length - 1];
-
 import type { Feeds } from "./mock-fetch.ts";
 export type { Feeds };
 
 /** All feeds exactly as the live adapters would deliver them for a run on `LAST_DATE` (Alpaca history from 2016, FRED VIX one session behind). */
 export function realFeeds(opts: { fredLag?: boolean } = {}): Feeds {
+  if (synthetic) return synthetic; // private fixtures absent: deterministic synthetic feeds with the same shape (FRED VIX already a session behind)
   const lag = opts.fredLag ?? true;
   const to = LAST_DATE;
   const spy = pick(contextFx.dates, nn(contextFx.spy), "2016-01-01");
@@ -61,7 +72,7 @@ export function realBundle(opts: { fredLag?: boolean } = {}): SeriesBundle {
   const f = realFeeds(opts);
   return {
     spy: f.spy, sectors: f.sectors, hyg: f.hyg, ief: f.ief, vix: f.vix, vix3m: f.vix3m, baa10y: f.baa10y, dgs30: f.dgs30, navhist: f.navhist,
-    volPrefix: volPrefix as { dates: string[]; close: number[] }, notes: [],
+    volPrefix, notes: [],
   };
 }
 

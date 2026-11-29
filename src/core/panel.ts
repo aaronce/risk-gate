@@ -35,7 +35,7 @@ export interface SeriesBundle {
   dgs30: DailySeries | null;
   /** State Street SPY navhist (shares outstanding, NAV, total net assets), ascending by date. */
   navhist: Navhist | null;
-  /** The pinned SPY 2005-2016 prefix for the volatility multiplier's expanding median. */
+  /** The SPY 2005-2016 prefix for the volatility multiplier's expanding median (operator-provided, not bundled); null withholds `volatility`. */
   volPrefix: VolPrefix | null;
   /** Fetch / parse problems already seen by the caller (adapters fail open); copied into the panel's notes. */
   notes?: string[];
@@ -192,9 +192,12 @@ export function buildPanel(b: SeriesBundle, opts: BuildOptions): Panel {
     };
   }
 
-  // ---- long calendar: the pinned prefix spliced in front of the live SPY bars (as the reference implementation does)
+  // ---- long calendar: the prefix spliced in front of the live SPY bars (as the reference implementation does)
   const sp = splicePrefix(b.volPrefix, { dates: b.spy.date, close: b.spy.value });
-  if (!sp.spliced) notes.push(b.volPrefix ? "vol prefix not anchored (no common date with live SPY bars): expanding median uses live history only" : "vol prefix missing: expanding median uses live history only");
+  if (b.volPrefix && !sp.spliced) notes.push("vol prefix not anchored (no common date with live SPY bars): expanding median uses live history only");
+  // Without the prefix the volatility multipliers would be computed against a shorter-history median (a different number), so the indicator is
+  // withheld rather than shown. The other indicators run on the live history exactly as before.
+  if (!b.volPrefix) notes.push("volatility unavailable: volatility multipliers need the SPY history prefix; see README: Volatility prefix");
   const dates = sp.dates;
   const t = dates.length - 1;
   const hyg = onCalendar(dates, b.hyg);
@@ -205,7 +208,7 @@ export function buildPanel(b: SeriesBundle, opts: BuildOptions): Panel {
   });
   notes.push(...ctx.notes);
 
-  if (ctx.vol_mult) {
+  if (ctx.vol_mult && b.volPrefix) {
     const v = ctx.vol_mult;
     ind.volatility = {
       value: {
@@ -213,7 +216,7 @@ export function buildPanel(b: SeriesBundle, opts: BuildOptions): Panel {
         a1_mult: rnd(v.a1), a2_mult: rnd(v.a2), history_bars: v.history_bars,
       },
       evidence: EVIDENCE.volatility,
-      source: ["Alpaca SPY daily bars (adjustment=all)", "pinned SPY 2005-2016 prefix (expanding-median target)"],
+      source: ["Alpaca SPY daily bars (adjustment=all)", "SPY 2005-2016 history prefix (expanding-median target)"],
       as_of: asOf,
     };
   }

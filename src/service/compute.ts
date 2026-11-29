@@ -7,11 +7,12 @@ import { fetchTreasury30y } from "../adapters/treasury.ts";
 import type { Navhist } from "../core/extras.ts";
 import { buildPanel, type DailySeries, type Panel, type SeriesBundle } from "../core/panel.ts";
 import { SECTOR_ETFS } from "../core/regime.ts";
-import volPrefix from "../data/vol-prefix.json";
 import { addDays } from "./clock.ts";
 import type { Config } from "./config.ts";
+import type { Store } from "./store.ts";
+import { readVolPrefix } from "./vol-prefix.ts";
 
-/** Live history requested for SPY / HYG / IEF: Alpaca's daily history starts in 2016 (the pinned prefix covers 2005-2016). */
+/** Live history requested for SPY / HYG / IEF: Alpaca's daily history starts in 2016 (the operator-provided prefix covers 2005-2016). */
 export const LONG_START = "2016-01-01";
 /** Calendar days of sector-ETF history (~900 sessions, above the 500-bar warm-up and the 800-bar window). */
 export const SECTOR_LOOKBACK_DAYS = 1300;
@@ -35,6 +36,8 @@ export interface GatherOptions {
   now: Date;
   /** Describe the panel as of this date (backfill); default = the newest SPY bar. */
   asOf?: string;
+  /** Where the optional `config:vol-prefix` lives. Without a store (or without a stored prefix) the volatility indicator is null with a note. */
+  store?: Store;
 }
 
 export function alpacaConfig(config: Config): AlpacaConfig {
@@ -74,6 +77,7 @@ export async function gatherBundle(config: Config, o: GatherOptions): Promise<Se
     settle("Treasury 30 Yr", fetchTreasury30y(fetchFn, Number(anchor.slice(0, 4)), years)),
     settle("State Street SPY navhist", fetchSpyNavhist(fetchFn, 1500)),
   ]);
+  const volPrefix = o.store ? await readVolPrefix(o.store) : null;
   if (tsy?.errors.length) notes.push(...tsy.errors.map((e) => `Treasury partial: ${e}`));
 
   const asOf = o.asOf ?? spy.date[spy.date.length - 1];
@@ -92,7 +96,7 @@ export async function gatherBundle(config: Config, o: GatherOptions): Promise<Se
     baa10y: baa && cut(baa, asOf),
     dgs30: tsy && cut(tsy.series, asOf),
     navhist: nav && cutNav(nav, asOf),
-    volPrefix: volPrefix as { dates: string[]; close: number[] },
+    volPrefix,
     notes,
   };
 }

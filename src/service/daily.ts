@@ -10,6 +10,8 @@ export interface ServiceContext {
   store: Store;
   config: Config;
   fetchFn?: FetchFn;
+  /** Test hook: the clock used to stamp uploads (default: the real one). */
+  now?: () => Date;
 }
 
 export interface DailyOptions {
@@ -52,7 +54,7 @@ export async function runDaily(ctx: ServiceContext, o: DailyOptions): Promise<Da
   if (!o.date && (await store.get(panelKey(target))) !== null) return done("skipped", "already_computed", target);
 
   try {
-    const panel = await computePanel(config, { fetchFn, now, asOf: o.date });
+    const panel = await computePanel(config, { fetchFn, now, asOf: o.date, store });
     if (panel.as_of !== target) {
       // cron path: SPY's newest bar is not today's (holiday, or the data API has not published the close yet)
       return done("skipped", `latest_spy_bar_${panel.as_of}_not_${target}`, target);

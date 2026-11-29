@@ -3,19 +3,19 @@ import { runDaily } from "../../src/service/daily.ts";
 import type { Config } from "../../src/service/config.ts";
 import type { ServiceContext } from "../../src/service/daily.ts";
 import { panelKey, readHealth } from "../../src/service/store.ts";
-import { LAST_DATE, navhistXlsx, realFeeds } from "../helpers/feeds.ts";
-import { TEST_CONFIG, memoryStore, mockFetch } from "../helpers/mock-fetch.ts";
+import { LAST_DATE, navhistXlsx, realFeeds, seededStore } from "../helpers/feeds.ts";
+import { TEST_CONFIG, mockFetch } from "../helpers/mock-fetch.ts";
 
 const feeds = realFeeds();
 const fetchOk = (o = {}) => mockFetch(feeds, o, navhistXlsx);
-const mkEnv = (extra: Partial<Config> = {}): ServiceContext => ({ store: memoryStore(), config: { ...TEST_CONFIG, ...extra } });
+const mkEnv = (extra: Partial<Config> = {}): ServiceContext => ({ store: seededStore(), config: { ...TEST_CONFIG, ...extra } });
 const AFTER_CLOSE_EST = new Date("2025-12-31T21:05:00Z"); // 16:05 ET, Wednesday 2025-12-31 (the last fixture session)
 const EARLY_EST = new Date("2025-12-31T20:05:00Z"); // the EDT-twin cron firing in winter: 15:05 ET, market still open
 
 describe("computePanel (all feeds mocked, real data)", () => {
   it("fetches every feed and builds a full panel as of SPY's newest bar", async () => {
     const log: string[] = [];
-    const p = await computePanel(mkEnv().config, { fetchFn: fetchOk({ log }), now: AFTER_CLOSE_EST });
+    const p = await computePanel(mkEnv().config, { store: seededStore(), fetchFn: fetchOk({ log }), now: AFTER_CLOSE_EST });
     expect(p.as_of).toBe(LAST_DATE);
     for (const [k, v] of Object.entries(p.indicators)) expect(v, k).not.toBeNull();
     expect(log.length).toBeLessThanOrEqual(30); // Free plan allows 50 subrequests per invocation
@@ -31,7 +31,7 @@ describe("computePanel (all feeds mocked, real data)", () => {
       ["ssga.com", ["spy_flows"]],
     ];
     for (const [host, nulls] of cases) {
-      const p = await computePanel(mkEnv().config, { fetchFn: fetchOk({ fail: [host] }), now: AFTER_CLOSE_EST });
+      const p = await computePanel(mkEnv().config, { store: seededStore(), fetchFn: fetchOk({ fail: [host] }), now: AFTER_CLOSE_EST });
       for (const n of nulls) {
         const ind = (p.indicators as Record<string, any>)[n];
         // credit keeps its HYG/IEF half when only BAA10Y is down
@@ -44,7 +44,7 @@ describe("computePanel (all feeds mocked, real data)", () => {
   });
 
   it("HYG / IEF / one sector down: nothing throws, the affected indicators degrade", async () => {
-    const p = await computePanel(mkEnv().config, { fetchFn: fetchOk({ fail: ["/HYG/", "/XLU/"] }), now: AFTER_CLOSE_EST });
+    const p = await computePanel(mkEnv().config, { store: seededStore(), fetchFn: fetchOk({ fail: ["/HYG/", "/XLU/"] }), now: AFTER_CLOSE_EST });
     expect(p.indicators.credit!.value.hyg_ief).toBeNull();
     expect(p.indicators.e3_trend).toBeNull();
     expect(p.notes.join("\n")).toMatch(/sector ETF XLU unavailable/);
@@ -52,20 +52,20 @@ describe("computePanel (all feeds mocked, real data)", () => {
   });
 
   it("SPY down: the run throws (nothing to describe)", async () => {
-    await expect(computePanel(mkEnv().config, { fetchFn: fetchOk({ fail: ["/SPY/"] }), now: AFTER_CLOSE_EST })).rejects.toThrow(/SPY bars/);
+    await expect(computePanel(mkEnv().config, { store: seededStore(), fetchFn: fetchOk({ fail: ["/SPY/"] }), now: AFTER_CLOSE_EST })).rejects.toThrow(/SPY bars/);
   });
 
   it("a hung feed times out as a note rather than hanging the run", async () => {
-    const p = await computePanel(mkEnv().config, { fetchFn: fetchOk({ hang: ["treasury.gov"] }), now: AFTER_CLOSE_EST });
+    const p = await computePanel(mkEnv().config, { store: seededStore(), fetchFn: fetchOk({ hang: ["treasury.gov"] }), now: AFTER_CLOSE_EST });
     expect(p.indicators.yield_30y).toBeNull();
     expect(p.notes.join("\n")).toMatch(/Treasury 30 Yr unavailable.*timeout/);
   });
 
   it("backfill: asOf cuts every feed at that date", async () => {
-    const p = await computePanel(mkEnv().config, { fetchFn: fetchOk(), now: AFTER_CLOSE_EST, asOf: "2025-06-13" });
+    const p = await computePanel(mkEnv().config, { store: seededStore(), fetchFn: fetchOk(), now: AFTER_CLOSE_EST, asOf: "2025-06-13" });
     expect(p.as_of).toBe("2025-06-13");
     expect(p.indicators.drawdown!.as_of).toBe("2025-06-13");
-    await expect(computePanel(mkEnv().config, { fetchFn: fetchOk(), now: AFTER_CLOSE_EST, asOf: "2025-06-14" })).rejects.toThrow(/no SPY bar on 2025-06-14/); // a Saturday
+    await expect(computePanel(mkEnv().config, { store: seededStore(), fetchFn: fetchOk(), now: AFTER_CLOSE_EST, asOf: "2025-06-14" })).rejects.toThrow(/no SPY bar on 2025-06-14/); // a Saturday
   });
 });
 

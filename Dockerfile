@@ -3,6 +3,8 @@ FROM node:22.23-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --ignore-scripts
+# Only code is copied: no market data and no golden fixtures are baked into the image (test/ is not copied at all). The SPY history prefix is
+# uploaded after deploy (README: Volatility prefix) and lives in the /data volume.
 COPY tsconfig.json ./
 COPY src ./src
 COPY scripts ./scripts

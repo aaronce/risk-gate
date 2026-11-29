@@ -3,19 +3,22 @@
 //   risk-gate compute [--date YYYY-MM-DD] [--json|--pretty] [--no-store]   fetch the feeds, build the panel, print it, store it in the data dir
 //   risk-gate latest | panel <date> | health                               read the data dir, or a deployed instance with --remote
 //   risk-gate schema                                                       the field reference (JSON)
+//   risk-gate vol-prefix set <file> | show                                 store / inspect the SPY history prefix (locally, or on a deployment with --remote)
 //   risk-gate serve                                                        the HTTP server + scheduler (what the container runs)
 //
 // Exit codes: 0 ok, 1 error (feed, network, auth, not found), 2 usage.
+import { promises as fsp } from "node:fs";
 import { parseArgs } from "node:util";
 import pkg from "../../package.json";
 import { SCHEMA } from "../core/schema.ts";
 import { isIsoDate } from "../service/clock.ts";
 import { computePanel, NoBarError } from "../service/compute.ts";
 import { panelKey, readHealth, recordRun, savePanel, type Store } from "../service/store.ts";
+import { readVolPrefix, summarizeVolPrefix, validateVolPrefix, VOL_PREFIX_MAX_BYTES, writeVolPrefix, type VolPrefixDoc } from "../service/vol-prefix.ts";
 import { loadSettings, missingSettings } from "./config.ts";
 import { formatHealth, formatPanel } from "./format.ts";
 import { FsStore } from "./fs-store.ts";
-import { remoteGet, RemoteError } from "./remote.ts";
+import { remoteGet, remotePut, RemoteError } from "./remote.ts";
 import { serveFromEnv } from "./server.ts";
 
 export const USAGE = `risk-gate ${pkg.version}: daily market risk-on / risk-off indicator panel (no composite verdict)
@@ -28,6 +31,8 @@ Commands:
   panel <YYYY-MM-DD> Print the stored panel for a session
   schema             Print the field reference as JSON
   health             Print the last run / skip / error record
+  vol-prefix set <file>   Validate the SPY 2005-2016 prefix file and store it (data directory, or a deployment with --remote and --token)
+  vol-prefix show         Say whether the prefix is stored (never prints the data)
   serve              Run the HTTP server and the daily scheduler
 
 Options:
@@ -116,7 +121,7 @@ export async function run(argv: string[], io: Io = defaultIo()): Promise<number>
         const now = (io.now ?? (() => new Date()))();
         let panel;
         try {
-          panel = await computePanel(settings.config, { fetchFn: io.fetchFn ?? fetch, now, asOf: v.date });
+          panel = await computePanel(settings.config, { fetchFn: io.fetchFn ?? fetch, now, asOf: v.date, store });
         } catch (e) {
           if (!(e instanceof NoBarError)) await safeRecord(store, now, "error", String((e as Error)?.message ?? e).slice(0, 300), v.date ?? null, !v["no-store"]);
           io.err(`risk-gate: ${String((e as Error)?.message ?? e)}`);
@@ -155,6 +160,37 @@ export async function run(argv: string[], io: Io = defaultIo()): Promise<number>
         noArgs();
         const h = remote ? ((await remoteGet(remote, "/health")) as Record<string, unknown>) : { status: "ok", schema_version: SCHEMA.schema_version, ...(await readHealth(store)) };
         io.out(pretty ? formatHealth(h) : JSON.stringify(h, null, v.json ? 2 : undefined));
+        return 0;
+      }
+      case "vol-prefix": {
+        const [sub, file, ...more] = rest;
+        if (sub === "show" && !file) {
+          io.out(JSON.stringify(remote ? await remoteGet(remote, "/v1/config/vol-prefix") : summarizeVolPrefix(await readVolPrefix(store))));
+          return 0;
+        }
+        if (sub !== "set" || !file || more.length) throw new UsageError("usage: risk-gate vol-prefix set <file> [--remote URL --token T] | risk-gate vol-prefix show");
+        let text: string;
+        try {
+          text = await fsp.readFile(file, "utf8");
+        } catch (e) {
+          throw new UsageError(`cannot read ${file}: ${(e as NodeJS.ErrnoException).code ?? e}`);
+        }
+        if (Buffer.byteLength(text) > VOL_PREFIX_MAX_BYTES) throw new UsageError(`${file} exceeds ${VOL_PREFIX_MAX_BYTES} bytes`);
+        let doc: unknown;
+        try {
+          doc = JSON.parse(text);
+        } catch {
+          throw new UsageError(`${file} is not valid JSON`);
+        }
+        const bad = validateVolPrefix(doc);
+        if (bad) throw new UsageError(`${file}: ${bad}`);
+        if (remote) {
+          await remotePut(remote, "/v1/config/vol-prefix", text);
+          io.out(`vol prefix uploaded to ${remote.url.replace(/\/+$/, "")} (${summarizeVolPrefix(doc as VolPrefixDoc).rows} rows)`);
+        } else {
+          const sum = await writeVolPrefix(store, doc as VolPrefixDoc, (io.now ?? (() => new Date()))().toISOString());
+          io.out(`vol prefix stored in ${settings.dataDir} (${sum.rows} rows, ${sum.first_date} to ${sum.last_date})`);
+        }
         return 0;
       }
       case "serve":

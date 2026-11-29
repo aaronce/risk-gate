@@ -1,6 +1,6 @@
 // Context fields and the research-shortlist gates: A vol-scaled lot multipliers (A1 / A2) and credit gates C (BAA10Y z) and C-h (HYG/IEF).
 // Pure TypeScript port of backtest/src/backtest/candidates.py, ported unchanged from the reference implementation's TypeScript port
-// (parity-pinned by test/fixtures/market-regime-context-golden.json). Study: backtest/reports/regime_gate_study.md, section
+// (parity-pinned by the private market-regime-context-golden.json fixture). Study: backtest/reports/regime_gate_study.md, section
 // "Research shortlist backtest (A vol-scaled lots, B VIX term structure, C credit)".
 //
 //   A1 / A2   mult = min(1, target / vol): vol = rv21 (A1) or downside vol (A2); target = EXPANDING median of the same vol series
@@ -9,8 +9,8 @@
 //             z < 0.5 (2 closes), normalise z < 1, 20-session time cap with a half lot, lower_low re-entry
 //   C-h       HYG/IEF below its 50-day SMA: enter (1 close), release above (2 closes), normalise above
 //
-// The expanding median needs long history: Alpaca's daily SPY history starts in 2016, the backtest's in 2005, so the pinned 2005-2016
-// prefix (src/data/vol-prefix.json) is spliced in front of the live bars (splicePrefix), rescaled at the first common date.
+// The expanding median needs long history: Alpaca's daily SPY history starts in 2016, the backtest's in 2005, so the operator-provided 2005-2016
+// prefix (stored under config:vol-prefix, see README: Volatility prefix) is spliced in front of the live bars (splicePrefix), rescaled at the first common date.
 // If you change anything here you MUST re-verify the golden fixtures (see CLAUDE.md, "Parity fixtures").
 import { toRiskState, type RiskState } from "./labels.ts";
 
@@ -351,7 +351,7 @@ export interface VolPrefix {
 }
 
 /**
- * Splice the pinned prefix in front of the live bars: prefix dates strictly before the first live date, rescaled by
+ * Splice the prefix in front of the live bars: prefix dates strictly before the first live date, rescaled by
  * live[first common date] / prefix[first common date] (a constant factor, so log returns across the join are exact). With no common
  * date the prefix cannot be anchored and is NOT used (returns spliced=false).
  */
