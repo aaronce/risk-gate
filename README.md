@@ -58,7 +58,7 @@ sections are in the reference backtest's regime-gate study (see [Parity and test
 
 | Indicator | What it reports | State rule | Evidence label |
 |---|---|---|---|
-| `e3_trend` | E3: SPY EMA trend gate with a volatility / breadth qualifier | enter on 2 closes: close < EMA50, EMA20 < EMA50, >= 6% below the 252d high, and (volatile or selling pressure); release on 2 closes with >= 2 of 4 exit signals; normal above SMA50 | Best portfolio result in backtest (+3.1 pp/yr vs timing placebo); no per-trade benefit; chosen post hoc, unconfirmed out of sample |
+| `e3_trend` | E3: SPY EMA trend gate with a volatility / breadth qualifier | enter on 2 closes: close < EMA50, EMA20 < EMA50, >= 6% below the 252d high, and (volatile or selling pressure); release on 2 closes with >= 2 of 4 exit signals; normal above SMA50 | Chosen post hoc from ~288 variants; beats no gate (SPA p = 0.01) but not the plain SMA gate (SPA vs E0 p = 0.10); +3.1 pp/yr vs placebo; no per-trade benefit |
 | `x100_trend` | X100a-M10: SPY close vs EMA100 / EMA10 | enter on 2 closes: close < EMA100 and >= 6% below the 252d high; release on 2 closes above EMA10 after a 5-session higher low; normal above EMA100 | Only variant passing all four per-signal criteria, marginally; worse than E3 in the portfolio sim (-1.4 pp/yr) |
 | `momentum` | M_mkt: Wilder RSI14 and 20-day ROC of SPY | `NEGATIVE` / `NEUTRAL` / `TURNING` / `POSITIVE` (RSI 40 / 50 / 35 thresholds) | Standalone momentum gate passed per-signal criteria, but the gain is deferral per se (time cap); adds nothing over E3 / X100 |
 | `volatility` | SPY rv21, downside vol, and the A1 / A2 lot multipliers `min(1, expanding-median target / vol)` | none (raw numbers) | Confirms as a lot-size scaler (shallower drawdown, small timing gain) but trails E3 by 1.1-1.5 pp/yr; not adopted as a gate |
@@ -91,7 +91,7 @@ golden fixtures by the test suite, which fails if they go stale):
       "value": { "half_lot": false, "days_in_state": 4, "days_in_risk_off": 4, "episode": 6, "exit_path": "", "released_via": "",
                  "spy_close": 345.2025, "ema20": 372.517087, "ema50": 385.27187, "sma50": 388.428676,
                  "entry_signal": true, "volatile": true, "selling_pressure": true, "exit_signals": { "vol_contract": false, "higher_low": false, "breadth_thrust": false, "ema_cross": false } },
-      "evidence": "Best portfolio result in backtest (+3.1 pp/yr vs timing placebo); no per-trade benefit; chosen post hoc, unconfirmed out of sample",
+      "evidence": "Chosen post hoc from ~288 variants; beats no gate (SPA p = 0.01) but not the plain SMA gate (SPA vs E0 p = 0.10); +3.1 pp/yr vs placebo; no per-trade benefit",
       "source": ["Alpaca SPY daily bars (adjustment=all)", "Alpaca sector SPDR ETF daily bars (breadth)"],
       "as_of": "2022-06-16"
     },
