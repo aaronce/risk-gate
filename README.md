@@ -173,6 +173,33 @@ directory (prefer the environment variable for the token: a flag is visible in p
   `RISK_OFF` defers a new single-stock buy until release, `RISK_ON_STAGED` with `half_lot` allows only half a lot, anything else buys full size. That mapping is the
   consumer's; this service only reports states.
 - The A1 / A2 multipliers are lot-size scalers (`lot x multiplier`), not gates.
+- Do not fit weights across fields: every fitted combination of timing signals in the literature failed out of sample. Prefer pre-committed, unweighted
+  partial actions (for example half lots), and treat fields whose evidence label starts with "Failed" as context only. See [Literature context](#literature-context).
+
+## Literature context
+
+The panel is research context, not trading advice. This section summarises what the published literature says about each indicator and how much of it was
+read in full. It changes no evidence label and no behaviour. "Full" means the full text was read; "partial" means only part was read or only a working paper;
+a verdict marked provisional rests on partly read or inaccessible sources. Detail and source lists: [`docs/literature-context.md`](docs/literature-context.md).
+
+| Indicator | What the literature says | Read |
+|---|---|---|
+| `e3_trend`, `x100_trend` | Trend rules on an equity index cut variance and slow bear markets; no statistically reliable return edge once parameters are chosen in real time. Never tested on single-stock entry. | Full |
+| `momentum` (RSI / ROC) | One-month lookbacks are not significant; no support for RSI as an index timing signal found. | Full (no RSI paper exists in the set) |
+| `drawdown` | No standalone test; adjacent evidence is that stop-type exits lower a trend rule's Sharpe. | Full (adjacent only) |
+| `volatility` (A1 / A2) | Scaling by inverse volatility trims tails; real-time Sharpe gains for the market are small or insignificant. Nothing found on scaling single-stock lot size. | Full |
+| `vix_term` (B) | Direction is contested: one paper finds backwardation followed by higher returns, another lower returns that vanishes without the 2008-09 crisis. No paper tests VIX/VIX3M as a gate. | Full |
+| `credit` (C) | Spreads predict output and recessions, not equity returns; the excess bond premium is the informative series, not the raw BAA10Y level. | Full |
+| `credit` (C-h, HYG/IEF) | No published test. | None |
+| `yield_30y` (D1) | The effect of a yield rise on equities depends on the stock-bond correlation regime. Provisional. | Partial |
+| `spy_flows` (F) | Published sign is contrarian: heavy outflows are followed by higher returns. Daily ETF creation data is unreliable; monthly measurement is recommended (Brown-Davies-Ringgenberg). | Full |
+| `breadth` | The breadth thrust is an untested Zweig-style heuristic on 11 cap-weighted units whose denominator changed during the backtest (XLRE 2015, XLC 2018). Provisional. | Partial |
+
+**Selection effect.** E3 was the best of many correlated variants tried on one 2007-2025 history dominated by a few crisis episodes. The literature says
+such a margin must be discounted for the search. The exact discount is to be quantified by a forthcoming study; this document gives no figure.
+
+**What the literature argues against:** fitted composites of timing signals; further EMA / SMA / crossover variants (each enlarges the search); promoting
+the RSI momentum state; more "defer after weakness" overlays; reading risk-off flow, VIX-backwardation or variance-premium states as reasons to sell.
 
 ## Terminology
 
