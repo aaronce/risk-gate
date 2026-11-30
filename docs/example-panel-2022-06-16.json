@@ -26,7 +26,7 @@
           "ema_cross": false
         }
       },
-      "evidence": "Best portfolio result in backtest (+3.1 pp/yr vs timing placebo); no per-trade benefit; chosen post hoc, unconfirmed out of sample",
+      "evidence": "Chosen post hoc from ~288 variants; beats no gate (SPA p = 0.01) but not the plain SMA gate (SPA vs E0 p = 0.10); +3.1 pp/yr vs placebo; no per-trade benefit",
       "source": [
         "Alpaca SPY daily bars (adjustment=all)",
         "Alpaca sector SPDR ETF daily bars (breadth)"

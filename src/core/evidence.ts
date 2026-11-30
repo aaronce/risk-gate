@@ -7,7 +7,9 @@ export const EVIDENCE = {
   // Study section "EMA trend-confirmation trial" (Reading): E3 + policy P1 is the best portfolio result (+0.14 pp excess CAGR vs -3.06 pp
   // for no gate; beats its shifted placebo by 3.1 pp/yr, 1.5 SD) but fails the per-signal early-stop criterion (diff/SE -0.05); the gain is
   // largely a fresh-capital-into-SPY effect; E3 was a post-hoc best of the trial and needs an out-of-sample check.
-  e3_trend: "Best portfolio result in backtest (+3.1 pp/yr vs timing placebo); no per-trade benefit; chosen post hoc, unconfirmed out of sample",
+  // Search size and data-snooping tests: reference backtest, snooping study, section A3 (Hansen SPA vs no gate p = 0.009, vs the plain SMA
+  // gate E0 p = 0.096; 288 variants counted, a lower bound) and A6 (placebo margin = best of about 7-10 null variants). Unconfirmed out of sample.
+  e3_trend: "Chosen post hoc from ~288 variants; beats no gate (SPA p = 0.01) but not the plain SMA gate (SPA vs E0 p = 0.10); +3.1 pp/yr vs placebo; no per-trade benefit",
 
   // Study section "Price-vs-EMA trial" (Reading): X100a-M10 is the only one of 32 variants passing all four pre-registered per-signal
   // criteria (C2 only barely, -1.06 SE vs a -1 bar), but it is worst of the top five in the portfolio sim (-1.4 pp/yr vs E3, P1) and fails
